@@ -396,10 +396,10 @@ document.fonts?.ready.then(kick);
 setTimeout(() => warm((game.material + 1) % MATS.length), 1500);
 goHome();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  const updating = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('./sw.js').then((w) => { worker = w; }).catch(() => {});
+  const updating = !window.firstVisit; // registered in index.html
+  $('saving').hidden = updating;
   // The worker is only active once every file is stored on the phone.
-  navigator.serviceWorker.ready.then(() => { $('offline').hidden = false; });
+  navigator.serviceWorker.ready.then((w) => { worker = w; $('offline').hidden = false; $('saving').textContent = 'Ready to play offline'; });
   navigator.storage?.persist?.().catch(() => {}); // ask the phone not to clear the game to save space
   // A new version waits until the player is on the home screen, never mid-game.
   navigator.serviceWorker.addEventListener('controllerchange', () => {

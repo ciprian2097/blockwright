@@ -1,5 +1,5 @@
 // Change VERSION with every release: phones then download the new files.
-const VERSION = 'blockwright-11';
+const VERSION = 'blockwright-12';
 const VOICES = ['great', 'awesome', 'excellent', 'amazing', 'incredible', 'unbelievable', 'perfect'];
 const FILES = ['./', './style.css', './fonts/fredoka.woff2',
   ...VOICES.map((w) => `./voice/${w}.mp3`), './manifest.webmanifest', './js/main.js', './js/core.js', './js/materials.js', './js/audio.js',

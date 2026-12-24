@@ -10,6 +10,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Blockwright">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>
+// Store the game for offline play right away, before anything else loads.
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.firstVisit = !navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+</script>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon-192.png?v=9">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=9">
@@ -46,6 +53,7 @@
     <button id="homeGear">Settings</button>
     <button id="install" hidden>Install</button>
   </nav>
+  <p id="saving" role="status" hidden>Saving for offline…</p>
 </section>
 
 <dialog id="help" aria-labelledby="helpTitle">
@@ -97,6 +105,7 @@
 <dialog id="installHelp" aria-labelledby="installTitle">
   <h2 id="installTitle">Install</h2>
   <p>In Safari, tap Share, then Add to Home Screen.</p>
+  <p>Open it once from the new icon while online. After that it works offline.</p>
   <button data-close class="primary" autofocus>OK</button>
 </dialog>
 
