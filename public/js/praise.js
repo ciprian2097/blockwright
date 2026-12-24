@@ -1,10 +1,10 @@
 // When the voice speaks and what it says: big clears, and runs of smaller ones.
 // Rest is how many silent moves must pass before that level may speak again.
 export const LEVELS = {
-  good: { words: ['Great', 'Awesome'], rest: 4 },
-  run: { words: ['Great', 'Awesome', 'Excellent'], rest: 4 },
-  longRun: { words: ['Amazing', 'Incredible'], rest: 3 },
-  triple: { words: ['Excellent', 'Amazing'], rest: 2 },
+  good: { words: ['Great', 'Awesome', 'Excellent'], rest: 1 },
+  run: { words: ['Great', 'Awesome', 'Excellent', 'Amazing'], rest: 2 },
+  longRun: { words: ['Excellent', 'Amazing', 'Incredible'], rest: 2 },
+  triple: { words: ['Amazing', 'Incredible'], rest: 0 },
   huge: { words: ['Incredible', 'Unbelievable'], rest: 0 },
   sweep: { words: ['Perfect'], rest: 0 },
 };
@@ -13,9 +13,9 @@ export function level({ lines, swept, streak }) {
   if (swept) return 'sweep';
   if (lines >= 4) return 'huge';
   if (lines === 3) return 'triple';
-  if (lines && streak >= 6 && streak % 3 === 0) return 'longRun';
   if (lines === 2) return 'good';
-  return lines && streak === 3 ? 'run' : null;
+  if (!lines || streak < 2) return null;
+  return streak >= 6 ? 'longRun' : 'run';
 }
 /** Call the result once per move. It returns the word to say, or null for silence. */
 export function cheerleader(rng = Math.random) {

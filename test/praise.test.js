@@ -5,15 +5,17 @@ import { WORDS } from '../public/js/audio.js';
 
 const one = (streak) => ({ lines: 1, swept: false, streak });
 test('single lines are praised only in a run', () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => level(one(s))), [null, null, 'run', null, null, 'longRun', null, null, 'longRun']);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => level(one(s))), [null, 'run', 'run', 'run', 'run', 'longRun', 'longRun', 'longRun', 'longRun']);
   assert.equal(level({ lines: 0, swept: false, streak: 3 }), null);
   assert.equal(level({ lines: 2, swept: false, streak: 1 }), 'good');
 });
 test('the voice rests between words, except for the biggest moments', () => {
   const cheer = cheerleader(), two = { lines: 2, swept: false, streak: 1 }, none = { lines: 0, swept: false, streak: 0 };
   assert.ok(cheer(two));
-  for (let i = 0; i < 4; i++) assert.equal(cheer(i % 2 ? none : two), null);
+  assert.equal(cheer(two), null);
   assert.ok(cheer(two));
+  for (const m of [one(3), one(4), none]) assert.equal(cheer(m), null);
+  assert.ok(cheer(one(5)));
   assert.ok(cheer({ lines: 4, swept: false, streak: 2 }));
   assert.equal(cheer({ lines: 1, swept: true, streak: 3 }), 'Perfect');
 });

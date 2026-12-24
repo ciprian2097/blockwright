@@ -53,6 +53,7 @@ export const pause = () => ctx?.suspend().catch(() => {});
 /* ---------- voice: short recordings ---------- */
 export const WORDS = ['Great', 'Awesome', 'Excellent', 'Amazing', 'Incredible', 'Unbelievable', 'Perfect'];
 const clips = {};
+let talking = null; // the word being said, faded out if a new one starts
 function loadVoice() {
   for (const w of WORDS) fetch(`./voice/${w.toLowerCase()}.mp3`).then((r) => r.arrayBuffer())
     .then((d) => new Promise((ok, no) => ctx.decodeAudioData(d, ok, no))).then((b) => { clips[w] = b; }).catch(() => {});
@@ -62,6 +63,9 @@ export function say(word) {
   if (ctx?.state !== 'running' || !level.voice || !clips[word]) return false;
   const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + 0.12;
   s.buffer = clips[word]; g.gain.value = 0.25 + 0.75 * level.sfx;
+  if (talking) { talking.g.gain.setTargetAtTime(0, ctx.currentTime, 0.03); talking.s.stop(t + 0.05); }
+  talking = { s, g };
+  s.onended = () => { if (talking?.s === s) talking = null; };
   s.connect(g); g.connect(speech); s.start(t);
   dip(ctx.currentTime, 0.3, s.buffer.duration + 0.1);
   return true;
