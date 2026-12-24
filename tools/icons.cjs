@@ -9,7 +9,7 @@ const fs = require('fs'), path = require('path');
       const { drawMark } = await import('./js/materials.js');
       const c = document.createElement('canvas'); c.width = c.height = size;
       const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, size);
-      g.addColorStop(0, '#4a3490'); g.addColorStop(1, '#24164f'); x.fillStyle = g; x.fillRect(0, 0, size, size);
+      g.addColorStop(0, '#2f6f68'); g.addColorStop(1, '#143b3d'); x.fillStyle = g; x.fillRect(0, 0, size, size);
       drawMark(x, size * pad, size * pad, size * (1 - 2 * pad));
       return c.toDataURL();
     }, [size, pad]);

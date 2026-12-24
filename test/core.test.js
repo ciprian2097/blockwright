@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave, linkMask, pack, put } from '../public/js/core.js';
+import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave, pack, put, MODES } from '../public/js/core.js';
 
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const idx = (w, h) => SHAPES.findIndex((s) => s.w === w && s.h === h && s.cells.length === w * h);
@@ -71,7 +71,7 @@ test('every dealt set can be placed', () => {
   for (let k = 0; k < 60; k++) {
     const b = Array.from({ length: 64 }, () => (rng() < 0.5 ? 1 : 0));
     for (let i = 0; i < N; i++) { b[i * N + i] = 0; b[i * N + ((i + 3) % N)] = 0; }
-    assert.ok(solvable(pack(b), deal(b, rng).map((q) => q.shape), { n: 1e6 }));
+    assert.ok(solvable(pack(b), deal(b, rng, MODES[k % 3]).map((q) => q.shape), { n: 1e6 }));
   }
 });
 
@@ -97,17 +97,6 @@ test('sets are varied, with some small pieces but never mostly small', () => {
   assert.ok(small > 0.07 && small < 0.22, `small ${small}`);
 });
 
-test('blocks of one piece stay joined until a line cuts them', () => {
-  const sq = idx(2, 2);
-  assert.equal(linkMask(SHAPES[sq], 0, 0), 2 | 4);
-  const b = Array(64).fill(0);
-  for (let i = 2; i < N; i++) b[i] = 1;
-  const g = play(game({ board: b, tray: [p(sq), p(0), p(0)] }), 0, 0, 0).state;
-  assert.equal(g.links[0], 0);
-  assert.equal(g.links[N], 2);
-  assert.equal(g.links[N + 1], 8);
-});
-
 test('the fast board agrees with the real rules', () => {
   const rng = seeded(9);
   for (let k = 0; k < 3000; k++) {
@@ -119,4 +108,22 @@ test('the fast board agrees with the real rules', () => {
     const [lo, hi] = pack(piece);
     assert.deepEqual(put(pack(b), { lo, hi }), pack(drop(b, s, x, y).board));
   }
+});
+
+test('each mode helps less than the one before', () => {
+  const cleared = (mode) => {
+    const rng = seeded(21); let total = 0;
+    for (let k = 0; k < 200; k++) {
+      const b = Array.from({ length: 64 }, (_, i) => (i >= 32 && rng() < 0.7 ? 1 : 0));
+      for (let y = 4; y < N; y++) b[y * N + ((k + y) % N)] = 0;
+      let best = 0;
+      for (const { shape } of deal(b, rng, mode)) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        if (canPlace(b, SHAPES[shape], x, y)) best = Math.max(best, drop(b, SHAPES[shape], x, y).lines);
+      }
+      total += best;
+    }
+    return total;
+  };
+  const [a, e, n] = MODES.map(cleared);
+  assert.ok(a > e && e > n, `${a}, ${e}, ${n}`);
 });

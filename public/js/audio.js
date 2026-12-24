@@ -1,7 +1,7 @@
 // Everything is synthesised here: no audio files, so it works offline.
 // Music and effects share F major pentatonic, so effects are always in tune with the track.
 let ctx, sfx, music, duck, echo, noise, timer, step = 0, at = 0, key = 0, nextKey = 0;
-const level = { sfx: 0.8, music: 0.5 };
+const level = { sfx: 0.8, music: 0.5, voice: true };
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 const PENTA = [0, 2, 4, 7, 9];
 const penta = (i, root = 65) => root + PENTA[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5);
@@ -25,7 +25,8 @@ function build(context) {
   sfx.gain.value = sfxGain(); music.gain.value = musicGain();
 }
 
-export function unlock() {
+export function unlock(tap = false) {
+  if (tap) readyVoice();
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -45,6 +46,30 @@ export function setLevels(l) {
 /** Each look has its own key; the music moves there at the next bar. */
 export const setKey = (material) => { nextKey = [0, 2, -3, 4, -1, 3, -5][material] ?? 0; if (!ctx) key = nextKey; };
 export const pause = () => ctx?.suspend().catch(() => {});
+
+/* ---------- voice: the phone's own English voice, so it works offline ---------- */
+const synth = window.speechSynthesis;
+const LIKED = [/siri/i, /ava|zoe|evan|nathan/i, /samantha/i, /google us english/i, /aria|jenny|guy/i];
+let ready = false;
+function speaker() {
+  const en = (synth?.getVoices() ?? []).filter((v) => /^en[-_]/i.test(v.lang));
+  for (const like of LIKED) { const v = en.find((e) => like.test(e.name)); if (v) return v; }
+  return en.find((v) => /US/i.test(v.lang)) ?? en[0];
+}
+export function say(text) {
+  if (!synth || !level.voice) return;
+  const u = new SpeechSynthesisUtterance(text), v = speaker();
+  u.lang = 'en-US'; if (v) u.voice = v;
+  u.rate = 1; u.pitch = 1.25; u.volume = Math.min(1, 0.4 + level.sfx * 0.75);
+  synth.cancel(); synth.speak(u);
+  if (ctx?.state === 'running') dip(ctx.currentTime, 0.3, 1.1);
+}
+/** iPhones only allow speech after a tap has used it once. */
+function readyVoice() {
+  if (ready || !synth) return;
+  ready = true; synth.getVoices();
+  const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u);
+}
 
 /* ---------- instruments ---------- */
 function tone(dest, f, t, dur, vol, { type = 'sine', attack = 0.004, to = 0, glide = dur, cut = 0 } = {}) {

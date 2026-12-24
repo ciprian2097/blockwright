@@ -5,6 +5,7 @@ Home screen, saved game, settings, seven looks. Plain HTML, CSS and JavaScript: 
 
 - Fit pieces on the 8×8 board; full rows and columns clear.
 - Consecutive clears build a combo that multiplies points.
+- Assisted deals the pieces you need, Easy (default) helps about half the time, Normal now and then. Every set fits.
 - Optional hold slot (Settings, off by default) holds one piece for later.
 - Clearing the whole board moves on to the next of seven materials.
 

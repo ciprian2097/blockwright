@@ -1,5 +1,5 @@
-import { N, SHAPES, canPlace, drop, isOver, linkMask, newGame, play as move, shelve, validSave } from './core.js';
-import { MATS, sprite, drawMark } from './materials.js';
+import { N, SHAPES, canPlace, drop, isOver, newGame, play as move, shelve, validSave } from './core.js';
+import { MATS, sprite, drawMark, warm } from './materials.js';
 import * as audio from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,13 +9,12 @@ const store = {
 };
 const canvas = $('stage'), x = canvas.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, haptics: true, shelf: false, ...store.get('settings', {}) };
+const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, mode: 'easy', voice: true, haptics: true, shelf: false, ...store.get('settings', {}) };
 let best = store.get('best', 0);
 // Remembers the record to beat, so "New best!" survives closing the game.
-const fresh = () => ({ ...newGame(Math.random, settings.shelf), toBeat: best });
+const fresh = () => ({ ...newGame(Math.random, settings.shelf, settings.mode), toBeat: best });
 let saved = store.get('game', null);
-if (saved && !saved.links) saved.links = Array(N * N).fill(0); // saves from before pieces were joined
-let game = validSave(saved) ? { ...saved, useShelf: settings.shelf } : fresh();
+let game = validSave(saved) ? { ...saved, useShelf: settings.shelf, mode: settings.mode } : fresh();
 let shake = null, dealt = -1e4, landed = null;
 let L = {}, drag = null, fx = [], raf = 0, shown = game.score;
 
@@ -43,11 +42,15 @@ const pieceAt = (i) => (i === 3 ? game.shelf : game.tray[i]);
 
 /* ---------- drawing ---------- */
 const snap = (v) => Math.round(v * L.dpr) / L.dpr;
-function drawPiece(p, px, py, size, alpha = 1, mat = game.material) {
+function drawPiece(p, px, py, size, alpha = 1, shadow = 0, mat = game.material) {
   const c = Math.max(1, Math.round(size * L.dpr)) / L.dpr, s = SHAPES[p.shape];
   const ox = snap(px + ((size - c) * s.w) / 2), oy = snap(py + ((size - c) * s.h) / 2);
   x.globalAlpha = alpha;
-  for (const [cx, cy] of s.cells) x.drawImage(sprite(mat, p.color, c * L.dpr, linkMask(s, cx, cy)), ox + cx * c, oy + cy * c, c, c);
+  if (shadow) { // one soft-edged silhouette under the whole piece
+    x.fillStyle = `rgba(0,0,0,${0.3 * alpha})`;
+    for (const [cx, cy] of s.cells) { x.beginPath(); x.roundRect(ox + cx * c + shadow, oy + cy * c + shadow * 1.3, c, c, c * 0.13); x.fill(); }
+  }
+  for (const [cx, cy] of s.cells) x.drawImage(sprite(mat, p.color, c * L.dpr, cx + cy * 3), ox + cx * c, oy + cy * c, c, c);
   x.globalAlpha = 1;
 }
 function drawScore(m) {
@@ -60,7 +63,7 @@ function drawScore(m) {
   }
 }
 const popIn = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2); // overshoots a little
-const PRAISE = ['Nice!', 'Clean!', 'On fire!', 'Unreal!'];
+const PRAISE = ['Nice!', 'Great!', 'Excellent!', 'Unbelievable!'];
 const FONT = 'Fredoka, ui-rounded, system-ui, sans-serif';
 
 function draw(now) {
@@ -75,10 +78,10 @@ function draw(now) {
   const hot = new Set(hit?.cleared);
   for (let i = 0; i < N * N; i++) {
     const px = bx + (i % N) * cell, py = by + ((i / N) | 0) * cell;
-    x.fillStyle = m.cell; x.beginPath(); x.roundRect(px + 1, py + 1, cell - 2, cell - 2, cell * 0.16); x.fill();
+    x.fillStyle = m.cell; x.beginPath(); x.roundRect(px + 1, py + 1, cell - 2, cell - 2, cell * 0.13); x.fill();
     if (game.board[i]) {
       x.globalAlpha = game.over ? 0.35 : 1;
-      x.drawImage(sprite(game.material, hot.has(i) ? drag.piece.color : game.board[i], cell * L.dpr, game.links[i]), px, py, cell, cell);
+      x.drawImage(sprite(game.material, hot.has(i) ? drag.piece.color : game.board[i], cell * L.dpr, (i % N) + ((i / N) | 0) * 3), px, py, cell, cell);
       x.globalAlpha = 1;
       const q = landed?.cells.has(i) ? 1 - (now - landed.t0) / 240 : 0;
       if (q > 0) { x.fillStyle = `rgba(255,255,255,${q * 0.5})`; x.fillRect(px + 1, py + 1, cell - 2, cell - 2); }
@@ -103,13 +106,11 @@ function draw(now) {
     const sh = SHAPES[p.shape], c = Math.min(cell * 0.52, (slotBox(0).w - 8) / 5, s.h / 5) * (i < 3 ? popIn((now - dealt - i * 70) / 300) : 1);
     if (c < 1) continue;
     const dead = game.over || !anywhere(sh);
-    drawPiece(p, s.x + (s.w - sh.w * c) / 2, s.y + (s.h - sh.h * c) / 2, c, dead ? 0.3 : 1);
+    drawPiece(p, s.x + (s.w - sh.w * c) / 2, s.y + (s.h - sh.h * c) / 2, c, dead ? 0.3 : 1, dead ? 0 : c * 0.12);
   }
   drawFx(now);
   if (drag) { const o = dragOrigin();
-    x.shadowColor = 'rgba(8,3,26,.45)'; x.shadowBlur = 14 * L.dpr; x.shadowOffsetY = 8 * L.dpr;
-    drawPiece({ ...drag.piece }, o.x, o.y, cell); x.shadowColor = 'transparent'; x.shadowBlur = x.shadowOffsetY = 0;
-    drawPiece(drag.piece, o.x, o.y, cell); }
+    drawPiece(drag.piece, o.x, o.y, cell, 1, cell * 0.16); }
 }
 const anywhere = (s) => { for (let i = 0; i < N * N; i++) if (canPlace(game.board, s, i % N, (i / N) | 0)) return true; return false; };
 
@@ -236,9 +237,11 @@ function place(slot, { x: tx, y: ty }) {
     }
     const tx2 = Math.max(80, Math.min(L.W - 80, mx));
     if (!r.swept) fx.push({ type: 'text', text: `+${r.gained}`, x: tx2, y: my, size: 30, color: '#fff', t0: now + 60, dur: 1000 });
-    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: PRAISE[Math.min(3, r.lines - 2)], x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: 58, tilt: -0.07, color: MATS[mat].accent, t0: now + 120, dur: 1100 });
+    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: PRAISE[Math.min(3, r.lines - 2)], x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: Math.min(58, (L.W - 40) / (PRAISE[Math.min(3, r.lines - 2)].length * 0.56)), tilt: -0.07, color: MATS[mat].accent, t0: now + 120, dur: 1100 });
   }
+  if (r.lines >= 3) audio.say(r.swept ? 'Perfect!' : PRAISE[Math.min(3, r.lines - 2)]);
   if (r.swept) {
+    setTimeout(() => warm((game.material + 1) % MATS.length), 2500);
     audio.setKey(game.material); audio.play('sweep'); buzz([30, 40, 30, 40, 60]);
     if (!calm.matches) fx.push({ type: 'wave', mat: game.material, t0: now + 300, dur: 1100 });
     fx.push({ type: 'text', text: 'Perfect!', x: L.W / 2, y: L.by + L.B * 0.42, size: 66, tilt: -0.07, color: MATS[game.material].accent, t0: now + 450, dur: 1900 });
@@ -323,8 +326,9 @@ $('restart').onclick = () => { $('settings').close(); if (inProgress()) open('co
 $('confirmYes').onclick = () => { $('confirm').close(); restart(); goPlay(); };
 function applySettings(save = true) {
   for (const k of ['sfx', 'music']) { $(k).value = settings[k]; $(k + 'On').checked = settings[k + 'On']; $(k).disabled = !settings[k + 'On']; }
-  $('haptics').checked = settings.haptics; $('shelf').checked = settings.shelf;
-  audio.setLevels({ sfx: settings.sfxOn ? settings.sfx / 100 : 0, music: settings.musicOn ? settings.music / 100 : 0 });
+  $('haptics').checked = settings.haptics; $('voice').checked = settings.voice;
+  document.querySelectorAll('[name=mode]').forEach((o) => { o.checked = o.value === settings.mode; }); $('shelf').checked = settings.shelf;
+  audio.setLevels({ sfx: settings.sfxOn ? settings.sfx / 100 : 0, voice: settings.voice, music: settings.musicOn ? settings.music / 100 : 0 });
   if (save) store.set('settings', settings);
 }
 for (const k of ['sfx', 'music']) {
@@ -332,6 +336,11 @@ for (const k of ['sfx', 'music']) {
   $(k + 'On').onchange = () => { settings[k + 'On'] = $(k + 'On').checked; applySettings(); };
 }
 $('sfx').onchange = () => audio.play('place');
+document.querySelectorAll('[name=mode]').forEach((o) => {
+  o.onchange = () => { settings.mode = o.value; game = { ...game, mode: o.value }; applySettings(); store.set('game', game); };
+});
+$('voice').onchange = () => { settings.voice = $('voice').checked; applySettings(); audio.say('Great!'); };
+$('voiceRow').hidden = !('speechSynthesis' in window);
 $('haptics').onchange = () => { settings.haptics = $('haptics').checked; applySettings(); buzz(20); };
 $('shelf').onchange = () => {
   settings.shelf = $('shelf').checked; applySettings();
@@ -349,11 +358,12 @@ addEventListener('gesturestart', (e) => e.preventDefault()); // no pinch zoom on
 $('install').hidden = !ios || standalone;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; $('install').hidden = false; });
 $('install').onclick = () => { if (prompt) { prompt.prompt(); prompt = null; $('install').hidden = true; } else open('installHelp'); };
-for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true });
+for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => audio.unlock(ev !== 'pointerdown'), { capture: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { audio.pause(); drag = null; } else { audio.unlock(); kick(); drawHome(performance.now()); worker?.update().catch(() => {}); } });
 new ResizeObserver(layout).observe(canvas);
 audio.setKey(game.material); applySettings(false); paint(); layout();
 document.fonts?.ready.then(kick);
+setTimeout(() => warm((game.material + 1) % MATS.length), 1500);
 goHome();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const updating = !!navigator.serviceWorker.controller;
