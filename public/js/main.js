@@ -12,9 +12,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, mode: 'easy', voice: true, haptics: true, shelf: false, ...store.get('settings', {}) };
 let best = store.get('best', 0);
 // Remembers the record to beat, so "New best!" survives closing the game.
-const fresh = () => ({ ...newGame(Math.random, settings.shelf, settings.mode), toBeat: best });
+const fresh = (mode = settings.mode) => ({ ...newGame(Math.random, settings.shelf, mode), toBeat: best });
 let saved = store.get('game', null);
-let game = validSave(saved) ? { ...saved, useShelf: settings.shelf, mode: settings.mode } : fresh();
+let game = validSave(saved) ? { ...saved, useShelf: settings.shelf, mode: saved.mode ?? settings.mode } : fresh();
 let shake = null, dealt = -1e4, landed = null;
 let L = {}, drag = null, fx = [], raf = 0, shown = game.score;
 
@@ -275,7 +275,7 @@ function drawHome(now) {
     const m = mark.getContext('2d'), t = calm.matches ? 1e4 : now - markStart;
     m.clearRect(0, 0, px, px);
     drawMark(m, px * 0.02, 0, px * 0.94, {
-      mat: game.material, enter: (i) => popIn(Math.min(1, (t - i * 90) / 420)),
+      enter: (i) => popIn(Math.min(1, (t - i * 90) / 420)),
       lift: calm.matches ? 1 : 0.9 + 0.1 * Math.cos(t / 520),
     });
   }
@@ -284,7 +284,13 @@ function drawHome(now) {
 let homeRaf = 0;
 const inProgress = () => !game.over && game.score > 0;
 let reload = false;
-function homeButtons() { $('playBtn').textContent = inProgress() ? 'Continue' : 'Play'; $('newBtn').hidden = !inProgress(); }
+const MODE_NAMES = { assisted: 'Assisted', easy: 'Easy', normal: 'Normal' };
+function homeButtons() {
+  const on = inProgress();
+  $('playBtn').textContent = on ? 'Continue' : 'Play';
+  $('newBtn').hidden = $('current').hidden = !on; $('homeModes').hidden = on;
+  $('current').textContent = `${MODE_NAMES[game.mode] ?? 'Easy'} · ${game.score.toLocaleString('en')}`;
+}
 function goHome() {
   if (reload) return location.reload();
   $('game').inert = true; home.inert = false; drag = null;
@@ -292,13 +298,12 @@ function goHome() {
   markStart = performance.now(); requestAnimationFrame(drawHome);
 }
 function goPlay() {
-  if (game.over) restart();
+  if (!inProgress()) restart(settings.mode); // deals the first set with the chosen difficulty
   home.inert = true; $('game').inert = false; $('hint').hidden = store.get('seen', false) || game.score > 0;
   dealt = calm.matches ? -1e4 : performance.now(); kick();
 }
 $('playBtn').onclick = goPlay;
-$('toHome').onclick = goHome;
-$('newBtn').onclick = () => open('confirm');
+$('newBtn').onclick = () => askNew(false);
 
 /* ---------- dialogs ---------- */
 const open = (id) => { if (!$(id).open) $(id).showModal(); };
@@ -312,22 +317,35 @@ function showOver() {
   $('overInfo').textContent = record ? '' : `Best ${best.toLocaleString('en')}`;
   open('over');
 }
-function restart() {
-  game = fresh(); shown = 0; fx = []; landed = shake = null; dealt = calm.matches ? -1e4 : performance.now();
+function restart(mode = game.mode) { // same difficulty unless a new one was picked
+  game = fresh(mode); shown = 0; fx = []; landed = shake = null; dealt = calm.matches ? -1e4 : performance.now();
   audio.setKey(0); after(); kick();
 }
 $('again').onclick = () => { $('over').close(); restart(); };
 $('overHome').onclick = () => { $('over').close(); goHome(); };
 $('over').addEventListener('cancel', (e) => e.preventDefault());
-$('gear').onclick = () => { $('restart').hidden = false; open('settings'); };
-$('homeGear').onclick = () => { $('restart').hidden = true; open('settings'); };
+function openMenu(paused) {
+  $('setTitle').textContent = paused ? 'Paused' : 'Settings'; $('resume').textContent = paused ? 'Resume' : 'Done';
+  $('pauseOnly').hidden = $('toHome').hidden = !paused;
+  drag = null; open('settings');
+}
+$('gear').onclick = () => openMenu(true);
+$('homeGear').onclick = () => openMenu(false);
+$('pauseHelp').onclick = () => open('help');
+// These sit on top of the menu, so backing out returns to it.
+$('toHome').onclick = () => { if (inProgress()) open('leave'); else { $('settings').close(); goHome(); } };
+$('leaveYes').onclick = () => { $('leave').close(); $('settings').close(); goHome(); };
+function askNew(restarting) {
+  $('confirmTitle').textContent = restarting ? 'Restart?' : 'New game'; $('confirmYes').textContent = restarting ? 'Restart' : 'Start';
+  $('newModes').hidden = restarting; open('confirm');
+}
 $('homeHelp').onclick = () => open('help');
-$('restart').onclick = () => { $('settings').close(); if (inProgress()) open('confirm'); else restart(); };
-$('confirmYes').onclick = () => { $('confirm').close(); restart(); goPlay(); };
+$('restart').onclick = () => { if (inProgress()) askNew(true); else { $('settings').close(); restart(); } };
+$('confirmYes').onclick = () => { $('confirm').close(); $('settings').close(); if (home.inert) restart(); else { game = { ...game, over: true }; goPlay(); } };
 function applySettings(save = true) {
   for (const k of ['sfx', 'music']) { $(k).value = settings[k]; $(k + 'On').checked = settings[k + 'On']; $(k).disabled = !settings[k + 'On']; }
   $('haptics').checked = settings.haptics; $('voice').checked = settings.voice;
-  document.querySelectorAll('[name=mode]').forEach((o) => { o.checked = o.value === settings.mode; }); $('shelf').checked = settings.shelf;
+  document.querySelectorAll('.modes input').forEach((o) => { o.checked = o.value === settings.mode; }); $('shelf').checked = settings.shelf;
   audio.setLevels({ sfx: settings.sfxOn ? settings.sfx / 100 : 0, voice: settings.voice, music: settings.musicOn ? settings.music / 100 : 0 });
   if (save) store.set('settings', settings);
 }
@@ -336,8 +354,9 @@ for (const k of ['sfx', 'music']) {
   $(k + 'On').onchange = () => { settings[k + 'On'] = $(k + 'On').checked; applySettings(); };
 }
 $('sfx').onchange = () => audio.play('place');
-document.querySelectorAll('[name=mode]').forEach((o) => {
-  o.onchange = () => { settings.mode = o.value; game = { ...game, mode: o.value }; applySettings(); store.set('game', game); };
+// Only chooses the mode of the next game; a running game keeps its own.
+document.querySelectorAll('.modes input').forEach((o) => {
+  o.onchange = () => { settings.mode = o.value; applySettings(); };
 });
 $('voice').onchange = () => { settings.voice = $('voice').checked; applySettings(); audio.say('Great!'); };
 $('voiceRow').hidden = !('speechSynthesis' in window);

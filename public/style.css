@@ -15,7 +15,9 @@ body {
 .screen[inert] { opacity: 0; visibility: hidden; }
 
 header { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; text-align: center; width: 100%; max-width: 588px; margin: 0 auto; padding: 6px 8px 0; }
-header span { opacity: .75; }
+header p span { opacity: .75; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair button { padding: 10px 8px; }
 header strong { font-weight: 600; font-variant-numeric: tabular-nums; }
 #stage { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; }
 #hint { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 14px); text-align: center; pointer-events: none; }
@@ -25,7 +27,7 @@ header strong { font-weight: 600; font-variant-numeric: tabular-nums; }
 h1 { font-size: min(13.5vw, 60px); font-weight: 700; line-height: 1.1; }
 #homeBest { font-size: 19px; }
 #homeBest strong { font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
-.actions { display: grid; gap: 12px; width: min(280px, 78vw); margin-top: 18px; }
+.actions { display: grid; gap: 12px; width: min(300px, 82vw); margin-top: 18px; }
 nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 nav button { background: none; padding: 10px 12px; }
 
@@ -45,7 +47,8 @@ h2 { font-size: 28px; font-weight: 700; line-height: 1.2; text-align: center; }
 dialog p { text-align: center; }
 ul { padding-left: 20px; display: grid; gap: 8px; margin-bottom: 6px; }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgb(0 0 0 / .25); border-radius: 16px; padding: 4px; }
-#modeTitle { text-align: left; margin-bottom: -6px; }
+.modes span { font-size: 16px; }
+#current { color: var(--accent); }
 .modes input { position: absolute; opacity: 0; }
 .modes span { display: grid; place-items: center; min-height: 44px; border-radius: 12px; font-weight: 600; cursor: pointer; }
 .modes input:checked + span { background: var(--accent); color: #1b1420; }

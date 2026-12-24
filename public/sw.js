@@ -1,5 +1,5 @@
 // Change VERSION with every release: phones then download the new files.
-const VERSION = 'blockwright-8';
+const VERSION = 'blockwright-9';
 const FILES = ['./', './style.css', './fonts/fredoka.woff2', './manifest.webmanifest', './js/main.js', './js/core.js', './js/materials.js', './js/audio.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {

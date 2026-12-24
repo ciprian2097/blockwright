@@ -11,17 +11,17 @@
 <meta name="apple-mobile-web-app-title" content="Blockwright">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icons/icon-192.png?v=8">
-<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=8">
+<link rel="icon" href="./icons/icon-192.png?v=9">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=9">
 <link rel="preload" href="./fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <main id="game" class="screen" inert>
   <header>
-    <button id="toHome" class="icon" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></svg></button>
+    <span></span>
     <p><span>Best</span> <strong id="best">0</strong></p>
-    <button id="gear" class="icon" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>
+    <button id="gear" class="icon" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="4"/></svg></button>
   </header>
   <canvas id="stage" role="img" aria-label="Game board"></canvas>
   <p id="hint" hidden>Drag a piece onto the board</p>
@@ -31,7 +31,13 @@
   <canvas id="mark" aria-hidden="true"></canvas>
   <h1>Blockwright</h1>
   <p id="homeBest">Best <strong>0</strong></p>
+  <p id="current" hidden></p>
   <div class="actions">
+    <div class="modes" id="homeModes" role="radiogroup" aria-label="Difficulty">
+      <label><input type="radio" name="homeMode" value="assisted"><span>Assisted</span></label>
+      <label><input type="radio" name="homeMode" value="easy"><span>Easy</span></label>
+      <label><input type="radio" name="homeMode" value="normal"><span>Normal</span></label>
+    </div>
     <button id="playBtn" class="primary">Play</button>
     <button id="newBtn" hidden>New game</button>
   </div>
@@ -55,26 +61,36 @@
 
 <dialog id="settings" aria-labelledby="setTitle">
   <h2 id="setTitle">Settings</h2>
-  <p id="modeTitle">Difficulty</p>
-  <div class="modes" role="radiogroup" aria-labelledby="modeTitle">
-    <label><input type="radio" name="mode" value="assisted"><span>Assisted</span></label>
-    <label><input type="radio" name="mode" value="easy"><span>Easy</span></label>
-    <label><input type="radio" name="mode" value="normal"><span>Normal</span></label>
-  </div>
   <div class="row"><label for="musicOn">Music</label><input id="music" type="range" min="5" max="100" aria-label="Music volume"><input id="musicOn" type="checkbox" class="switch"></div>
   <div class="row"><label for="sfxOn">Effects</label><input id="sfx" type="range" min="5" max="100" aria-label="Effects volume"><input id="sfxOn" type="checkbox" class="switch"></div>
   <div class="row" id="voiceRow"><label for="voice">Voice</label><input id="voice" type="checkbox" class="switch"></div>
   <div class="row" id="hapticsRow"><label for="haptics">Vibration</label><input id="haptics" type="checkbox" class="switch"></div>
   <div class="row"><label for="shelf">Hold slot</label><input id="shelf" type="checkbox" class="switch"></div>
-  <button id="restart">Restart</button>
-  <button data-close class="primary" autofocus>Done</button>
+  <button id="resume" data-close class="primary" autofocus>Resume</button>
+  <div class="pair" id="pauseOnly">
+    <button id="pauseHelp">How to play</button>
+    <button id="restart">Restart</button>
+  </div>
+  <button id="toHome">Home</button>
 </dialog>
 
 <dialog id="confirm" aria-labelledby="confirmTitle">
-  <h2 id="confirmTitle">Start over?</h2>
-  <p>Your current game will be lost.</p>
-  <button id="confirmYes" class="primary">Start over</button>
+  <h2 id="confirmTitle">New game</h2>
+  <div class="modes" id="newModes" role="radiogroup" aria-label="Difficulty">
+    <label><input type="radio" name="newMode" value="assisted"><span>Assisted</span></label>
+    <label><input type="radio" name="newMode" value="easy"><span>Easy</span></label>
+    <label><input type="radio" name="newMode" value="normal"><span>Normal</span></label>
+  </div>
+  <p id="confirmText">Your current game will be lost.</p>
+  <button id="confirmYes" class="primary">Start</button>
   <button data-close>Cancel</button>
+</dialog>
+
+<dialog id="leave" aria-labelledby="leaveTitle">
+  <h2 id="leaveTitle">Leave game?</h2>
+  <p>Your game is saved. Tap Continue to pick it up again.</p>
+  <button id="leaveYes" class="primary">Go home</button>
+  <button data-close>Keep playing</button>
 </dialog>
 
 <dialog id="installHelp" aria-labelledby="installTitle">

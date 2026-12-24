@@ -122,32 +122,70 @@ export function sprite(mat, color, size, variant = 0) {
 /** Prepares a material ahead of time so changing to it does not stutter. */
 export const warm = (mat) => { for (let v = 0; v < VARIANTS; v++) shade(MATS[mat].look, v); };
 
-// The brand mark: a 4x4 set with its last piece on the way in.
+// The brand mark: clean, glossy pieces that never change with the game's materials.
+// Four sit on the board and the last one, with a little face, is on its way in.
 const MARK = ['AACC', 'ABBC', 'DBEC', 'DDEE'];
-const MARK_COLOR = { A: 5, B: 3, C: 1, D: 4, E: 6 };
+const MARK_COLOR = { // top, bottom, edge
+  A: ['#5fd0ff', '#1f9cf5', '#1769c4'], B: ['#ffe066', '#ffb81f', '#cf7f12'], C: ['#ff8a9a', '#ff4568', '#bd2350'],
+  D: ['#74eba0', '#23c26b', '#168a55'], E: ['#d3a2ff', '#9a5cf5', '#6a35c4'],
+};
+const markCache = new Map();
+/** One solid piece on its own canvas, with a cell of margin around the 4x4 area. */
+function markPiece(k, c) {
+  const key = k + c;
+  if (markCache.has(key)) return markCache.get(key);
+  if (markCache.size > 40) markCache.clear();
+  const make = () => { const e = document.createElement('canvas'); e.width = e.height = c * 6; return e; };
+  const own = (i, j) => MARK[j]?.[i] === k, r = c * 0.24, g = c * 0.035;
+  const body = (color, grow = 0) => { // joined blocks with round corners, as one flat shape
+    const e = make(), x = e.getContext('2d');
+    x.fillStyle = x.strokeStyle = color; x.lineJoin = 'round'; x.lineWidth = 2 * (r + grow);
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) if (own(i, j)) {
+      const w = own(i + 1, j) ? c : 0, h = own(i, j + 1) ? c : 0, a = c * (i + 1) + g + r, b = c * (j + 1) + g + r, q = c - 2 * (g + r);
+      for (const [ww, hh] of [[q + w, q], [q, q + h]]) { x.fillRect(a, b, ww, hh); x.strokeRect(a, b, ww, hh); }
+    }
+    return e;
+  };
+  const [top, low, edge] = MARK_COLOR[k], out = make(), x = out.getContext('2d');
+  const face = body(low), f = face.getContext('2d'), rows = MARK.map((row, j) => (row.includes(k) ? j : -1)).filter((j) => j >= 0);
+  const y0 = c * (rows[0] + 1), y1 = c * (rows.at(-1) + 2), grad = f.createLinearGradient(0, y0, 0, y1);
+  grad.addColorStop(0, top); grad.addColorStop(1, low);
+  f.globalCompositeOperation = 'source-atop'; f.fillStyle = grad; f.fillRect(0, 0, c * 6, c * 6);
+  x.drawImage(body(edge), 0, 0); // thick lower edge
+  x.save(); x.beginPath(); x.rect(0, 0, c * 6, c * 6); x.clip(); x.drawImage(face, 0, -c * 0.09); x.restore();
+  x.lineCap = 'round'; x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = c * 0.1; // one short highlight
+  const i0 = MARK[rows[0]].indexOf(k), hx = c * (i0 + 1.3), hy = c * (rows[0] + 1.13);
+  const wide = own(i0 + 1, rows[0]) ? 1 : 0.5; // shorter where the piece is one block wide
+  x.beginPath(); x.moveTo(hx, hy); x.lineTo(hx + c * 0.42 * wide, hy); x.stroke();
+  x.beginPath(); x.moveTo(hx + c * (0.42 * wide + 0.2), hy); x.lineTo(hx + c * (0.42 * wide + 0.21), hy); x.stroke();
+  if (k === 'C') { // eyes, smile and cheeks
+    const fx = c * 4.5, fy = c * 2.42;
+    x.fillStyle = '#4a1038';
+    for (const d of [-1, 1]) { x.beginPath(); x.ellipse(fx + d * c * 0.2, fy, c * 0.075, c * 0.1, 0, 0, 7); x.fill(); }
+    x.fillStyle = '#fff';
+    for (const d of [-1, 1]) { x.beginPath(); x.arc(fx + d * c * 0.2 + c * 0.025, fy - c * 0.035, c * 0.03, 0, 7); x.fill(); }
+    x.strokeStyle = '#4a1038'; x.lineWidth = c * 0.05; x.beginPath(); x.arc(fx, fy + c * 0.07, c * 0.11, 0.25, Math.PI - 0.25); x.stroke();
+    x.fillStyle = 'rgba(255,215,225,.6)';
+    for (const d of [-1, 1]) { x.beginPath(); x.ellipse(fx + d * c * 0.34, fy + c * 0.15, c * 0.07, c * 0.045, 0, 0, 7); x.fill(); }
+  }
+  markCache.set(key, out);
+  return out;
+}
 /** Fits a square of the given size. Pieces fade in by enter(index); lift is how far the last one hovers. */
-export function drawMark(x, left, top, size, { mat = 0, enter = () => 1, lift = 1 } = {}) {
-  const c = Math.floor(size / 4.95), pad = c * 0.17, ox = Math.round(left + pad), oy = Math.round(top + size - pad - c * 4);
-  const at = (i, j) => MARK[j]?.[i], m = MATS[mat];
-  x.fillStyle = m.board; x.beginPath(); x.roundRect(ox - pad, oy - pad, c * 4 + pad * 2, c * 4 + pad * 2, c * 0.38); x.fill();
-  const piece = (k, dx, dy) => MARK.forEach((row, j) => [...row].forEach((v, i) => {
-    if (v !== k) return;
-    x.drawImage(sprite(mat, MARK_COLOR[k], c, i + j * 3), dx + i * c, dy + j * c);
-  }));
-  x.fillStyle = m.cell; // the empty spot waiting for it
-  MARK.forEach((row, j) => [...row].forEach((v, i) => { if (v === 'C') { x.beginPath(); x.roundRect(ox + i * c + c * 0.04, oy + j * c + c * 0.04, c * 0.92, c * 0.92, c * 0.16); x.fill(); } }));
+export function drawMark(x, left, top, size, { enter = () => 1, lift = 1 } = {}) {
+  const c = Math.floor(size / 4.95), pad = c * 0.2, ox = Math.round(left + pad), oy = Math.round(top + size - pad - c * 4);
+  x.fillStyle = '#2b1766'; x.beginPath(); x.roundRect(ox - pad, oy - pad, c * 4 + pad * 2, c * 4 + pad * 2, c * 0.5); x.fill();
+  x.fillStyle = '#3d2487'; // the empty spot waiting for it
+  MARK.forEach((row, j) => [...row].forEach((v, i) => { if (v === 'C') { x.beginPath(); x.roundRect(ox + (i + 0.05) * c, oy + (j + 0.05) * c, c * 0.9, c * 0.9, c * 0.22); x.fill(); } }));
   ['D', 'E', 'B', 'A'].forEach((k, i) => {
     const e = enter(i);
-    if (e > 0) { x.globalAlpha = Math.min(1, e * 3); piece(k, ox, Math.round(oy - (1 - e) * c * 1.4)); x.globalAlpha = 1; }
+    if (e > 0) { x.globalAlpha = Math.min(1, e * 3); x.drawImage(markPiece(k, c), ox - c, Math.round(oy - c - (1 - e) * c * 1.4)); x.globalAlpha = 1; }
   });
   const e = enter(4);
   if (e <= 0) return;
-  // Rendered flat first, so the tilted piece and its shadow stay in one part.
-  const t = document.createElement('canvas'); t.width = t.height = c * 4;
-  const main = x; x = t.getContext('2d'); piece('C', 0, 0); x = main;
   x.save(); x.globalAlpha = Math.min(1, e * 3);
   x.translate(ox + c * (3 + 0.42 * lift), oy + c * (1.5 - 0.52 * lift - (1 - e) * 1.4));
   x.rotate(0.17 * lift); x.scale(1 + 0.09 * lift, 1 + 0.09 * lift);
-  x.shadowColor = 'rgba(8,3,26,.6)'; x.shadowBlur = c * 0.35 * lift; x.shadowOffsetX = -c * 0.16 * lift; x.shadowOffsetY = c * 0.3 * lift;
-  x.drawImage(t, -c * 3, -c * 1.5); x.restore();
+  x.shadowColor = 'rgba(24,8,70,.55)'; x.shadowBlur = c * 0.35 * lift; x.shadowOffsetX = -c * 0.14 * lift; x.shadowOffsetY = c * 0.28 * lift;
+  x.drawImage(markPiece('C', c), -c * 4, -c * 2.5); x.restore();
 }
