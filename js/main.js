@@ -1,4 +1,4 @@
-import { N, SHAPES, MAX_GLOW, canPlace, drop, newGame, play as move, shelve, validSave } from './core.js';
+import { N, SHAPES, canPlace, drop, isOver, newGame, play as move, shelve, validSave } from './core.js';
 import { MATS, sprite } from './materials.js';
 import * as audio from './audio.js';
 
@@ -9,10 +9,10 @@ const store = {
 };
 const canvas = $('stage'), x = canvas.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, haptics: true, ...store.get('settings', {}) };
+const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, haptics: true, shelf: false, ...store.get('settings', {}) };
 let best = store.get('best', 0);
 let saved = store.get('game', null);
-let game = validSave(saved) ? saved : newGame();
+let game = validSave(saved) ? { ...saved, useShelf: settings.shelf } : newGame(Math.random, settings.shelf);
 let L = {}, drag = null, fx = [], raf = 0, shown = game.score, bestAtStart = best;
 
 /* ---------- layout ---------- */
@@ -21,15 +21,17 @@ function layout() {
   if (!r.width || !r.height) return;
   canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
   const W = r.width, H = r.height;
-  // fanlight (0.36) + gap + board (1) + gap + tray (0.3)
-  const B = Math.floor(Math.min(W - 28, (H - 40) / 1.66, 560) / N) * N;
-  const free = Math.max(0, H - B * 1.66 - 40), top = 8 + free * 0.3;
-  L = { W, H, dpr, B, cell: B / N, bx: (W - B) / 2, by: top + B * 0.36 + 8, fan: B * 0.36, ty: 0, th: B * 0.3 };
+  // score (0.24) + board (1) + tray (0.34) + gaps
+  const B = Math.floor(Math.min(W - 28, (H - 46) / 1.58, 560) / N) * N;
+  const free = Math.max(0, H - B * 1.58 - 46), top = 8 + free * 0.3;
+  L = { W, H, dpr, B, cell: B / N, bx: (W - B) / 2, by: top + B * 0.24 + 14, head: B * 0.24, ty: 0, th: B * 0.34 };
   L.ty = L.by + B + 16 + free * 0.35;
   kick();
 }
+// A shelved piece stays reachable even if the shelf is switched off.
+const slots = () => (game.useShelf || game.shelf ? 4 : 3);
 const slotBox = (i) => {
-  const gap = L.B * 0.025, w = (L.B - 3 * gap) / 4;
+  const n = slots(), gap = L.B * 0.025, w = (L.B - (n - 1) * gap) / n;
   return { x: L.bx + i * (w + gap), y: L.ty, w, h: L.th };
 };
 const pieceAt = (i) => (i === 3 ? game.shelf : game.tray[i]);
@@ -41,32 +43,21 @@ function drawPiece(p, px, py, cell, mat = game.material, alpha = 1) {
   for (const [cx, cy] of SHAPES[p.shape].cells) x.drawImage(sp, px + cx * cell, py + cy * cell, cell, cell);
   x.globalAlpha = 1;
 }
-function drawFan(m, now) {
-  const cx = L.W / 2, cy = L.by - 8, R = L.fan, rx = L.B / 2, hub = 0.5;
-  const pane = (a, b, r0, r1) => {
-    x.beginPath(); x.ellipse(cx, cy, rx * r1, R * r1, 0, a, b); x.ellipse(cx, cy, rx * r0, R * r0, 0, b, a, true); x.closePath();
-  };
-  for (let i = 0; i < MAX_GLOW; i++) {
-    const a = Math.PI * (1 + i / MAX_GLOW), b = Math.PI * (1 + (i + 1) / MAX_GLOW), lit = i < game.glow;
-    pane(a + 0.018, b - 0.018, hub + 0.04, 1);
-    const pulse = lit && game.quiet && !calm.matches ? 0.6 + 0.25 * Math.sin(now / 180) : 1;
-    x.globalAlpha = lit ? pulse : 1;
-    x.fillStyle = lit ? m.colors[i % 6] : m.cell; x.fill();
-    if (!lit) { x.fillStyle = 'rgba(255,255,255,.07)'; x.fill(); }
-    if (lit) { x.globalAlpha = pulse * 0.35; pane(a + 0.06, b - 0.06, hub + 0.1, 0.8); x.fillStyle = '#fff'; x.fill(); }
-    x.globalAlpha = 1;
+function drawScore(m) {
+  const cx = L.W / 2;
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = `800 ${L.head * 0.58}px ${FONT}`;
+  x.fillText(Math.round(shown).toLocaleString('en'), cx, L.by - 14 - L.head * 0.62, L.B);
+  if (game.glow > 1) {
+    x.fillStyle = m.accent; x.font = `700 ${Math.max(14, L.head * 0.22)}px ${FONT}`;
+    x.fillText(`Streak ×${game.glow}`, cx, L.by - 14 - L.head * 0.14);
   }
-  x.beginPath(); x.ellipse(cx, cy, rx * hub, R * hub * 1.25, 0, Math.PI, 0); x.closePath(); x.fillStyle = m.bench; x.fill();
-  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-  x.font = `700 ${R * 0.34}px ${FONT}`;
-  x.fillText(Math.round(shown).toLocaleString('en'), cx, cy - R * 0.12, rx * 0.8);
 }
 const FONT = '"Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif';
 
 function draw(now) {
   const m = MATS[game.material], { cell, bx, by, B } = L;
   x.setTransform(L.dpr, 0, 0, L.dpr, 0, 0); x.clearRect(0, 0, L.W, L.H);
-  drawFan(m, now);
+  drawScore(m);
   x.fillStyle = m.bench; x.beginPath(); x.roundRect(bx - 6, by - 6, B + 12, B + 12, 8); x.fill();
   const target = drag && drag.moved ? findTarget() : null;
   const hit = target ? drop(game.board, SHAPES[drag.piece.shape], target.x, target.y, drag.piece.color) : null;
@@ -83,10 +74,10 @@ function draw(now) {
   if (target) drawPiece(drag.piece, bx + target.x * cell, by + target.y * cell, cell, game.material, 0.45);
   if (hot.size) { x.fillStyle = 'rgba(255,255,255,.22)'; for (const i of hot) x.fillRect(bx + (i % N) * cell, by + ((i / N) | 0) * cell, cell, cell); }
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < slots(); i++) {
     const s = slotBox(i), p = pieceAt(i);
     if (i === 3) {
-      const over = drag?.moved && drag.slot < 3 && !game.shelf && inside(s, drag.px, drag.py);
+      const over = game.useShelf && drag?.moved && drag.slot < 3 && !game.shelf && inside(s, drag.px, drag.py);
       x.fillStyle = m.bench; x.strokeStyle = over ? '#fff' : m.accent; x.lineWidth = over ? 3 : 1.5;
       x.beginPath(); x.roundRect(s.x, s.y, s.w, s.h, 8); x.fill(); x.stroke();
       if (!p || drag?.slot === 3) {
@@ -138,7 +129,7 @@ function frame(now) {
   shown += (game.score - shown) * 0.18;
   if (Math.abs(game.score - shown) < 0.6) shown = game.score;
   draw(now);
-  if (drag || fx.length || shown !== game.score || (game.glow && game.quiet && !calm.matches && !game.over)) kick();
+  if (drag || fx.length || shown !== game.score) kick();
 }
 function kick() { raf ||= requestAnimationFrame(frame); }
 
@@ -162,7 +153,7 @@ const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX
 canvas.addEventListener('pointerdown', (e) => {
   if (drag || game.over || (e.button ?? 0) > 0) return;
   const [px, py] = pos(e);
-  for (let i = 0; i < 4; i++) if (pieceAt(i) && inside(slotBox(i), px, py)) {
+  for (let i = 0; i < slots(); i++) if (pieceAt(i) && inside(slotBox(i), px, py)) {
     drag = { id: e.pointerId, slot: i, piece: pieceAt(i), px, py, sx: px, sy: py, moved: false, lift: e.pointerType === 'mouse' ? 0 : L.cell * 1.1 };
     canvas.setPointerCapture(e.pointerId); audio.play('lift'); kick();
   }
@@ -177,7 +168,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (drag?.id !== e.pointerId) return;
   [drag.px, drag.py] = pos(e);
   const d = drag, target = d.moved ? findTarget() : null;
-  const onShelf = d.moved && d.slot < 3 && inside(slotBox(3), d.px, d.py);
+  const onShelf = game.useShelf && d.moved && d.slot < 3 && inside(slotBox(3), d.px, d.py);
   drag = null;
   if (onShelf && !game.shelf) {
     game = shelve(game, d.slot); audio.play('shelf'); buzz(10); after();
@@ -206,7 +197,7 @@ function place(slot, { x: tx, y: ty }) {
     }
     const tx2 = Math.max(80, Math.min(L.W - 80, mx));
     if (!r.swept) fx.push({ type: 'text', text: `+${r.gained}`, x: tx2, y: my, size: 30, color: '#fff', t0: now + 60, dur: 1000 });
-    if (game.glow > 1 && !r.swept) fx.push({ type: 'text', text: `Glow ×${game.glow}`, x: tx2, y: my + 30, size: 19, color: MATS[mat].accent, t0: now + 160, dur: 1000 });
+    if (game.glow > 1 && !r.swept) fx.push({ type: 'text', text: `Streak ×${game.glow}`, x: tx2, y: my + 30, size: 19, color: MATS[mat].accent, t0: now + 160, dur: 1000 });
   }
   if (r.swept) {
     audio.setKey(game.material); audio.play('sweep'); buzz([30, 40, 30, 40, 60]);
@@ -241,7 +232,7 @@ function showOver() {
   open('over');
 }
 function restart() {
-  game = newGame(); shown = 0; fx = []; bestAtStart = best; audio.setKey(0); after(); kick();
+  game = newGame(Math.random, settings.shelf); shown = 0; fx = []; bestAtStart = best; audio.setKey(0); after(); kick();
 }
 $('again').onclick = () => { $('over').close(); restart(); };
 $('over').addEventListener('cancel', (e) => e.preventDefault());
@@ -257,7 +248,7 @@ $('restart').onclick = () => {
 };
 function applySettings(save = true) {
   for (const k of ['sfx', 'music']) { $(k).value = settings[k]; $(k + 'On').checked = settings[k + 'On']; $(k).disabled = !settings[k + 'On']; }
-  $('haptics').checked = settings.haptics;
+  $('haptics').checked = settings.haptics; $('shelf').checked = settings.shelf;
   audio.setLevels({ sfx: settings.sfxOn ? settings.sfx / 100 : 0, music: settings.musicOn ? settings.music / 100 : 0 });
   if (save) store.set('settings', settings);
 }
@@ -267,6 +258,12 @@ for (const k of ['sfx', 'music']) {
 }
 $('sfx').onchange = () => audio.play('place');
 $('haptics').onchange = () => { settings.haptics = $('haptics').checked; applySettings(); buzz(20); };
+$('shelf').onchange = () => {
+  settings.shelf = $('shelf').checked; applySettings();
+  game = { ...game, useShelf: settings.shelf }; game.over = isOver(game);
+  if (game.over) $('settings').close();
+  after(); kick();
+};
 $('hapticsRow').hidden = !navigator.vibrate;
 
 /* ---------- lifecycle ---------- */

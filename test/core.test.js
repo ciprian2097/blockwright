@@ -5,7 +5,7 @@ import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOv
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const idx = (w, h) => SHAPES.findIndex((s) => s.w === w && s.h === h && s.cells.length === w * h);
 const p = (shape) => ({ shape, color: 1 });
-const game = (o) => ({ ...newGame(seeded(1)), ...o });
+const game = (o) => ({ ...newGame(seeded(1), true), ...o });
 
 test('pieces stay in bounds and never overlap', () => {
   const b = Array(64).fill(0); b[0] = 1;
@@ -57,6 +57,13 @@ test('the game ends only when nothing can be done', () => {
   assert.equal(isOver(game({ board: b, tray: [sq, null, null] })), false);
   assert.equal(isOver(game({ board: b, tray: [sq, null, null], shelf: sq })), true);
   assert.equal(isOver(game({ board: b, tray: [sq, sq, p(0)] })), false);
+});
+
+test('without the shelf, a last piece that does not fit ends the game', () => {
+  const b = Array.from({ length: 64 }, (_, i) => ((i % N) + ((i / N) | 0)) % 2);
+  const g = game({ board: b, tray: [p(idx(2, 2)), null, null], useShelf: false });
+  assert.equal(isOver(g), true);
+  assert.equal(shelve(g, 0), null);
 });
 
 test('every dealt set can be placed', () => {

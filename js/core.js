@@ -132,9 +132,9 @@ export function deal(board, rng = Math.random, score = 0) {
   return best.map((shape) => ({ shape, color: 1 + Math.floor(rng() * COLORS) }));
 }
 
-export function newGame(rng = Math.random) {
+export function newGame(rng = Math.random, useShelf = false) {
   const board = Array(N * N).fill(0);
-  return { board, tray: deal(board, rng), shelf: null, score: 0, glow: 0, quiet: 0, material: 0, benches: 0, over: false };
+  return { board, tray: deal(board, rng), shelf: null, useShelf, score: 0, glow: 0, quiet: 0, material: 0, benches: 0, over: false };
 }
 
 const settle = (g, rng) => {
@@ -146,7 +146,7 @@ const settle = (g, rng) => {
 export function isOver(g) {
   const left = g.tray.filter(Boolean);
   if ([...left, g.shelf].some((p) => p && fits(g.board, SHAPES[p.shape]))) return false;
-  return !(!g.shelf && left.length === 1); // shelving the last piece still brings a new set
+  return !(g.useShelf && !g.shelf && left.length === 1); // shelving the last piece still brings a new set
 }
 
 /** slot 0-2 is the tray, 3 the shelf. Returns null for an illegal move. */
@@ -170,7 +170,7 @@ export function play(g, slot, x, y, rng = Math.random) {
 }
 
 export function shelve(g, slot, rng = Math.random) {
-  if (g.over || g.shelf || slot > 2 || !g.tray[slot]) return null;
+  if (!g.useShelf || g.over || g.shelf || slot > 2 || !g.tray[slot]) return null;
   const n = { ...g, tray: g.tray.slice(), shelf: g.tray[slot] };
   n.tray[slot] = null;
   return settle(n, rng);
