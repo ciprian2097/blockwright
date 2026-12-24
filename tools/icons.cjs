@@ -8,12 +8,12 @@ const fs = require('fs'), path = require('path');
     const url = await p.evaluate(async ([size, pad]) => {
       const { sprite } = await import('./js/materials.js');
       const c = document.createElement('canvas'); c.width = c.height = size;
-      const x = c.getContext('2d'); x.fillStyle = '#16232b'; x.fillRect(0, 0, size, size);
+      const x = c.getContext('2d'); x.fillStyle = '#0e7a72'; x.fillRect(0, 0, size, size);
       const s = (size * (1 - 2 * pad)) / 3, o = size * pad;
       ['24.', '235', '215'].forEach((r, j) => [...r].forEach((v, i) => v !== '.' && x.drawImage(sprite(0, +v, s), o + i * s, o + j * s, s, s)));
       return c.toDataURL();
     }, [size, pad]);
-    fs.writeFileSync(path.join(__dirname, '../icons', name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
+    fs.writeFileSync(path.join(__dirname, '../public/icons', name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
   }
   await b.close();
 })();

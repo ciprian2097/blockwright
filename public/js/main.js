@@ -13,6 +13,7 @@ const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, haptics: true
 let best = store.get('best', 0);
 let saved = store.get('game', null);
 let game = validSave(saved) ? { ...saved, useShelf: settings.shelf } : newGame(Math.random, settings.shelf);
+let shake = null, dealt = -1e4, landed = null;
 let L = {}, drag = null, fx = [], raf = 0, shown = game.score, bestAtStart = best;
 
 /* ---------- layout ---------- */
@@ -48,15 +49,19 @@ function drawScore(m) {
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = `800 ${L.head * 0.58}px ${FONT}`;
   x.fillText(Math.round(shown).toLocaleString('en'), cx, L.by - 14 - L.head * 0.62, L.B);
   if (game.glow > 1) {
-    x.fillStyle = m.accent; x.font = `700 ${Math.max(14, L.head * 0.22)}px ${FONT}`;
+    x.fillStyle = '#fff'; x.font = `700 ${Math.max(14, L.head * 0.22)}px ${FONT}`;
     x.fillText(`Streak ×${game.glow}`, cx, L.by - 14 - L.head * 0.14);
   }
 }
+const popIn = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2); // overshoots a little
+const PRAISE = ['Neat fit!', 'Handmade!', 'True craft!', 'Masterwork!'];
 const FONT = '"Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif';
 
 function draw(now) {
   const m = MATS[game.material], { cell, bx, by, B } = L;
   x.setTransform(L.dpr, 0, 0, L.dpr, 0, 0); x.clearRect(0, 0, L.W, L.H);
+  const jolt = shake && now < shake.t0 + 320 ? shake.power * (1 - (now - shake.t0) / 320) : 0;
+  if (jolt > 0) x.translate(Math.sin(now / 14) * jolt, Math.cos(now / 19) * jolt); else shake = null;
   drawScore(m);
   x.fillStyle = m.bench; x.beginPath(); x.roundRect(bx - 6, by - 6, B + 12, B + 12, 8); x.fill();
   const target = drag && drag.moved ? findTarget() : null;
@@ -67,7 +72,8 @@ function draw(now) {
     x.fillStyle = m.cell; x.beginPath(); x.roundRect(px + 1, py + 1, cell - 2, cell - 2, 3); x.fill();
     if (game.board[i]) {
       x.globalAlpha = game.over ? 0.4 : 1;
-      x.drawImage(sprite(game.material, hot.has(i) ? drag.piece.color : game.board[i], cell * L.dpr), px, py, cell, cell);
+      const q = landed?.cells.has(i) ? Math.min(1, (now - landed.t0) / 220) : 1, grow = Math.sin(q * Math.PI) * cell * 0.09;
+      x.drawImage(sprite(game.material, hot.has(i) ? drag.piece.color : game.board[i], cell * L.dpr), px - grow, py - grow, cell + 2 * grow, cell + 2 * grow);
       x.globalAlpha = 1;
     }
   }
@@ -86,7 +92,8 @@ function draw(now) {
       }
     }
     if (!p || drag?.slot === i) continue;
-    const sh = SHAPES[p.shape], c = Math.min((s.w - 10) / Math.max(sh.w, 3.6), (s.h - 10) / Math.max(sh.h, 3.6));
+    const sh = SHAPES[p.shape], c = Math.min((s.w - 10) / Math.max(sh.w, 3.6), (s.h - 10) / Math.max(sh.h, 3.6)) * (i < 3 ? popIn((now - dealt - i * 70) / 300) : 1);
+    if (c < 1) continue;
     const dead = game.over || !anywhere(sh);
     drawPiece(p, s.x + (s.w - sh.w * c) / 2, s.y + (s.h - sh.h * c) / 2, c, game.material, dead ? 0.35 : 1);
   }
@@ -107,8 +114,13 @@ function drawFx(now) {
       const t = k * f.dur / 1000;
       x.save(); x.globalAlpha = 1 - k; x.translate(f.x + f.vx * t, f.y + f.vy * t + 420 * t * t); x.rotate(f.spin * t);
       x.fillStyle = f.color; x.fillRect(-f.s / 2, -f.s / 2, f.s, f.s); x.restore();
+    } else if (f.type === 'beam') { // light racing along a cleared line
+      x.globalAlpha = (1 - k) * 0.85; x.fillStyle = f.color;
+      const len = L.B * Math.min(1, k * 2.2), th = L.cell * (0.75 * (1 - k) + 0.05), mid = (f.i + 0.5) * L.cell;
+      if (f.row) x.fillRect(L.bx + (L.B - len) / 2, L.by + mid - th / 2, len, th);
+      else x.fillRect(L.bx + mid - th / 2, L.by + (L.B - len) / 2, th, len);
     } else if (f.type === 'text') {
-      x.globalAlpha = Math.min(1, (1 - k) * 2.5); x.font = `800 ${f.size}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.globalAlpha = Math.min(1, (1 - k) * 2.5); x.font = `800 ${f.size * (calm.matches ? 1 : Math.max(0.1, popIn(k * 5)))}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
       x.lineWidth = f.size * 0.2; x.lineJoin = 'round'; x.strokeStyle = 'rgba(0,0,0,.65)';
       const y = f.y - (calm.matches ? 0 : 34 * k);
       x.strokeText(f.text, f.x, y, L.W - 20); x.fillStyle = f.color; x.fillText(f.text, f.x, y, L.W - 20);
@@ -129,7 +141,7 @@ function frame(now) {
   shown += (game.score - shown) * 0.18;
   if (Math.abs(game.score - shown) < 0.6) shown = game.score;
   draw(now);
-  if (drag || fx.length || shown !== game.score) kick();
+  if (drag || fx.length || shake || now < dealt + 480 || (landed && now < landed.t0 + 240) || shown !== game.score) kick();
 }
 function kick() { raf ||= requestAnimationFrame(frame); }
 
@@ -187,16 +199,24 @@ function place(slot, { x: tx, y: ty }) {
   const now = performance.now(), s = SHAPES[r.piece.shape];
   const mx = L.bx + (tx + s.w / 2) * L.cell, my = L.by + (ty + s.h / 2) * L.cell;
   audio.play('place'); buzz(12);
+  if (!calm.matches) {
+    landed = { t0: now, cells: new Set(s.cells.map(([cx, cy]) => (ty + cy) * N + tx + cx)) };
+    if (r.lines > 1 || r.swept) shake = { t0: now, power: Math.min(9, 2 + r.lines * 2) };
+    r.rows.forEach((i) => fx.push({ type: 'beam', row: true, i, color: '#fff', t0: now, dur: 380 }));
+    r.cols.forEach((i) => fx.push({ type: 'beam', row: false, i, color: '#fff', t0: now, dur: 380 }));
+  }
+  if (game.tray.every(Boolean)) dealt = calm.matches ? -1e4 : now + 120;
   if (r.lines) {
     audio.play('clear', game.glow); buzz([15, 30, 25]);
     for (const i of r.cleared) {
       const cx = L.bx + (i % N) * L.cell, cy = L.by + ((i / N) | 0) * L.cell;
       const t0 = now + (calm.matches ? 0 : Math.hypot(cx + L.cell / 2 - mx, cy + L.cell / 2 - my) * 0.7);
       fx.push({ type: 'cell', mat, color: r.full[i], x: cx, y: cy, t0, dur: 240 });
-      if (!calm.matches) for (let k = 0; k < 3; k++) fx.push({ type: 'chip', x: cx + L.cell / 2, y: cy + L.cell / 2, vx: (Math.random() - 0.5) * 240, vy: -Math.random() * 220, spin: Math.random() * 12 - 6, s: L.cell * (0.1 + Math.random() * 0.14), color: MATS[mat].colors[r.full[i] - 1], t0: t0 + 80, dur: 650 });
+      if (!calm.matches) for (let k = 0; k < 5; k++) fx.push({ type: 'chip', x: cx + L.cell / 2, y: cy + L.cell / 2, vx: (Math.random() - 0.5) * 240, vy: -Math.random() * 220, spin: Math.random() * 12 - 6, s: L.cell * (0.1 + Math.random() * 0.14), color: MATS[mat].colors[r.full[i] - 1], t0: t0 + 80, dur: 650 });
     }
     const tx2 = Math.max(80, Math.min(L.W - 80, mx));
     if (!r.swept) fx.push({ type: 'text', text: `+${r.gained}`, x: tx2, y: my, size: 30, color: '#fff', t0: now + 60, dur: 1000 });
+    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: PRAISE[Math.min(3, r.lines - 2)], x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: 40, color: MATS[mat].accent, t0: now + 120, dur: 1200 });
     if (game.glow > 1 && !r.swept) fx.push({ type: 'text', text: `Streak ×${game.glow}`, x: tx2, y: my + 30, size: 19, color: MATS[mat].accent, t0: now + 160, dur: 1000 });
   }
   if (r.swept) {
@@ -232,7 +252,7 @@ function showOver() {
   open('over');
 }
 function restart() {
-  game = newGame(Math.random, settings.shelf); shown = 0; fx = []; bestAtStart = best; audio.setKey(0); after(); kick();
+  game = newGame(Math.random, settings.shelf); shown = 0; fx = []; landed = shake = null; dealt = calm.matches ? -1e4 : performance.now(); bestAtStart = best; audio.setKey(0); after(); kick();
 }
 $('again').onclick = () => { $('over').close(); restart(); };
 $('over').addEventListener('cancel', (e) => e.preventDefault());

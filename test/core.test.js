@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave } from '../js/core.js';
+import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave } from '../public/js/core.js';
 
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const idx = (w, h) => SHAPES.findIndex((s) => s.w === w && s.h === h && s.cells.length === w * h);

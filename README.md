@@ -16,9 +16,10 @@ Plain HTML, CSS and JavaScript: no build step, no server, no accounts. Scores st
 
 ## Publish
 
-Serve this folder as is from any static HTTPS host (no build command, output directory `/`).
-After every change, bump `VERSION` in `sw.js`, otherwise phones keep the old files.
+Cloudflare: import the repository, leave the build command empty, deploy command `npx wrangler deploy`.
+Any other static HTTPS host: no build command, output directory `public`.
+After every change, bump `VERSION` in `public/sw.js`, otherwise phones keep the old files.
 
 ## Layout
 
-`js/core.js` rules · `js/materials.js` block textures · `js/audio.js` synthesised music and effects · `js/main.js` drawing, input, dialogs
+In `public/`: `js/core.js` rules · `js/materials.js` block textures · `js/audio.js` synthesised music and effects · `js/main.js` drawing, input, dialogs

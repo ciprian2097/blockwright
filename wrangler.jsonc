@@ -1,0 +1,6 @@
+{
+  // Lets Cloudflare publish this folder as a static site, with no build step.
+  "name": "blockwright",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" }
+}

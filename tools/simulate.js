@@ -1,5 +1,5 @@
 // Balance check: a greedy bot that also takes a sweep when it sees one plays full games. Games stop at 400 moves. Usage: node tools/simulate.js [games]
-import { N, SHAPES, canPlace, drop, newGame, play, tidiest } from '../js/core.js';
+import { N, SHAPES, canPlace, drop, newGame, play, tidiest } from '../public/js/core.js';
 const holes = (b) => { let p = 0; for (let i = 0; i < 64; i++) { const x = i % N; if (x < 7 && !b[i] !== !b[i + 1]) p++; if (i < 56 && !b[i] !== !b[i + N]) p++; } return p; };
 const res = []; let slow = 0;
 for (let k = 0; k < (+process.argv[2] || 6); k++) {

@@ -10,10 +10,10 @@ const box = (x, i, s, r) => { x.beginPath(); x.roundRect(i, i, s - 2 * i, s - 2 
 const line = (x, ...pts) => { x.beginPath(); pts.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.stroke(); };
 
 function glass(x, s, c, r) {
-  box(x, s * 0.03, s, s * 0.06); x.fillStyle = '#0b0d10'; x.fill();
-  box(x, s * 0.08, s, s * 0.04); x.clip();
+  box(x, s * 0.025, s, s * 0.2); x.fillStyle = dark(c, 0.55); x.fill();
+  box(x, s * 0.07, s, s * 0.16); x.clip();
   const g = x.createRadialGradient(s * 0.6, s * 0.65, 0, s / 2, s / 2, s * 0.75);
-  g.addColorStop(0, lite(c, 0.45)); g.addColorStop(0.5, c); g.addColorStop(1, dark(c, 0.4));
+  g.addColorStop(0, lite(c, 0.5)); g.addColorStop(0.55, c); g.addColorStop(1, dark(c, 0.22));
   x.fillStyle = g; x.fillRect(0, 0, s, s);
   x.lineWidth = s * 0.03;
   for (let i = 0; i < 4; i++) { // ripples in the pane
@@ -21,8 +21,9 @@ function glass(x, s, c, r) {
     x.strokeStyle = `rgba(255,255,255,${0.1 + r() * 0.15})`;
     x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(s * 0.3, y - s * 0.15, s * 0.6, y + s * 0.15, s, y - s * 0.05); x.stroke();
   }
-  x.fillStyle = 'rgba(255,255,255,.6)';
-  x.beginPath(); x.ellipse(s * 0.27, s * 0.25, s * 0.07, s * 0.035, -0.7, 0, 7); x.fill();
+  // a curved window reflection
+  x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = s * 0.07; x.lineCap = 'round';
+  x.beginPath(); x.arc(s * 0.5, s * 0.5, s * 0.31, Math.PI * 1.05, Math.PI * 1.4); x.stroke();
 }
 function tile(x, s, c) {
   box(x, s * 0.035, s, s * 0.1); x.fillStyle = '#f3ead8'; x.fill(); x.clip();
@@ -88,13 +89,13 @@ function night(x, s, c, r) {
 }
 
 export const MATS = [
-  { name: 'Stained glass', draw: glass, bg: ['#1d2b33', '#0d1419'], bench: '#10191f', cell: '#1b2831', accent: '#f2b84b', colors: ['#d6403a', '#e99a26', '#3f9b57', '#2f7fc0', '#8a4fb0', '#2ba7a0'] },
-  { name: 'Glazed tile', draw: tile, bg: ['#37474a', '#1c2729'], bench: '#1d2a2d', cell: '#2c3c3f', accent: '#f0a884', colors: ['#c4472f', '#d7912b', '#2f7d6b', '#27549b', '#7c3f66', '#4e94b8'] },
-  { name: 'Marquetry', draw: wood, bg: ['#3a4236', '#1d221b'], bench: '#1c211a', cell: '#2b3228', accent: '#e8c88f', colors: ['#a04f32', '#d8a35c', '#7d8f4a', '#6d4a34', '#c9774a', '#e3cfa4'] },
-  { name: 'Folded paper', draw: paper, bg: ['#4a3d4b', '#262029'], bench: '#2a232d', cell: '#3b323e', accent: '#ffc7b8', colors: ['#e2614f', '#eeb63e', '#5fa777', '#4a86c5', '#a56cb4', '#e88aa0'] },
-  { name: 'Knitted wool', draw: wool, bg: ['#2f3d3a', '#161e1d'], bench: '#182220', cell: '#25322f', accent: '#f3d9a4', colors: ['#c94f4a', '#dda53c', '#6b9a57', '#4a7ba6', '#96608f', '#d9cdb6'] },
-  { name: 'Hammered metal', draw: metal, bg: ['#33363d', '#17191d'], bench: '#181a1f', cell: '#272a31', accent: '#f0a36b', colors: ['#c5653a', '#d2a83f', '#5f9d8a', '#7489a8', '#9a6a8c', '#b9bec6'] },
-  { name: 'Night sky', draw: night, bg: ['#231f3d', '#0c0a18'], bench: '#0f0d1e', cell: '#1c1933', accent: '#9fe3e0', colors: ['#ff7d73', '#ffd166', '#7ee08c', '#6fb4ff', '#c792ff', '#63e0dc'] },
+  { name: 'Stained glass', draw: glass, bg: ['#17a08c', '#0a5a5c'], bench: '#073b40', cell: '#0e4d52', accent: '#ffd34d', colors: ['#ff3b4e', '#ff9d1c', '#4ed444', '#2f9bff', '#b04dff', '#ff5fb2'] },
+  { name: 'Glazed tile', draw: tile, bg: ['#f0785a', '#b03a4c'], bench: '#5c1b32', cell: '#74263e', accent: '#ffe27a', colors: ['#e23b2e', '#f29a1f', '#0fa37f', '#2160d6', '#8a35b0', '#1ba7d9'] },
+  { name: 'Marquetry', draw: wood, bg: ['#8fb23c', '#3f7038'], bench: '#24421f', cell: '#31552a', accent: '#ffe48a', colors: ['#c94a26', '#f0ab45', '#a5c23c', '#8a4a28', '#ec7f3c', '#f6dca0'] },
+  { name: 'Folded paper', draw: paper, bg: ['#f277a0', '#a83a86'], bench: '#571a50', cell: '#702a66', accent: '#fff08a', colors: ['#ff5a45', '#ffc21f', '#3ecf7c', '#3a96ff', '#b562ff', '#ff86b0'] },
+  { name: 'Knitted wool', draw: wool, bg: ['#f2a63a', '#c2602c'], bench: '#5c2a18', cell: '#743a22', accent: '#fff3b0', colors: ['#f0443e', '#ffc02e', '#5fc24a', '#3f8fe0', '#b45ad0', '#fff0d2'] },
+  { name: 'Hammered metal', draw: metal, bg: ['#a05fd0', '#56308f'], bench: '#2c1750', cell: '#3d2368', accent: '#ffc46b', colors: ['#f2743a', '#ffc933', '#35c99a', '#5aa2f0', '#ea6bb8', '#e2e8f2'] },
+  { name: 'Night sky', draw: night, bg: ['#5a3fb0', '#251653'], bench: '#140b33', cell: '#21154a', accent: '#8dfff2', colors: ['#ff6f6a', '#ffd84d', '#6cf07f', '#58b0ff', '#d28aff', '#4ff0e6'] },
 ];
 
 const cache = new Map();
