@@ -1,6 +1,6 @@
-// Everything is synthesised here: no audio files, so it works offline.
+// Everything is synthesised here: only the voice is recorded.
 // Music and effects share F major pentatonic, so effects are always in tune with the track.
-let ctx, sfx, music, duck, echo, noise, timer, step = 0, at = 0, key = 0, nextKey = 0;
+let ctx, sfx, speech, music, duck, echo, noise, timer, step = 0, at = 0, key = 0, nextKey = 0;
 const level = { sfx: 0.8, music: 0.5, voice: true };
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 const PENTA = [0, 2, 4, 7, 9];
@@ -14,6 +14,7 @@ function build(context) {
   out.threshold.value = -10; out.ratio.value = 6; out.attack.value = 0.003; out.release.value = 0.15;
   out.connect(ctx.destination);
   sfx = ctx.createGain(); music = ctx.createGain(); duck = ctx.createGain();
+  speech = ctx.createGain(); speech.connect(out);
   sfx.connect(out); music.connect(duck); duck.connect(out);
   echo = ctx.createDelay(1); echo.delayTime.value = STEP * 3;
   const fb = ctx.createGain(), lp = ctx.createBiquadFilter();
@@ -25,12 +26,12 @@ function build(context) {
   sfx.gain.value = sfxGain(); music.gain.value = musicGain();
 }
 
-export function unlock(tap = false) {
-  if (tap) readyVoice();
+export function unlock() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     build(new AC());
+    loadVoice();
     setLevels(level);
   }
   if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {});
@@ -47,28 +48,21 @@ export function setLevels(l) {
 export const setKey = (material) => { nextKey = [0, 2, -3, 4, -1, 3, -5][material] ?? 0; if (!ctx) key = nextKey; };
 export const pause = () => ctx?.suspend().catch(() => {});
 
-/* ---------- voice: the phone's own English voice, so it works offline ---------- */
-const synth = window.speechSynthesis;
-const LIKED = [/siri/i, /ava|zoe|evan|nathan/i, /samantha/i, /google us english/i, /aria|jenny|guy/i];
-let ready = false;
-function speaker() {
-  const en = (synth?.getVoices() ?? []).filter((v) => /^en[-_]/i.test(v.lang));
-  for (const like of LIKED) { const v = en.find((e) => like.test(e.name)); if (v) return v; }
-  return en.find((v) => /US/i.test(v.lang)) ?? en[0];
+/* ---------- voice: short recordings ---------- */
+export const WORDS = ['Great', 'Awesome', 'Excellent', 'Amazing', 'Incredible', 'Unbelievable', 'Perfect'];
+const clips = {};
+function loadVoice() {
+  for (const w of WORDS) fetch(`./voice/${w.toLowerCase()}.mp3`).then((r) => r.arrayBuffer())
+    .then((d) => new Promise((ok, no) => ctx.decodeAudioData(d, ok, no))).then((b) => { clips[w] = b; }).catch(() => {});
 }
-export function say(text) {
-  if (!synth || !level.voice) return;
-  const u = new SpeechSynthesisUtterance(text), v = speaker();
-  u.lang = 'en-US'; if (v) u.voice = v;
-  u.rate = 1; u.pitch = 1.25; u.volume = Math.min(1, 0.4 + level.sfx * 0.75);
-  synth.cancel(); synth.speak(u);
-  if (ctx?.state === 'running') dip(ctx.currentTime, 0.3, 1.1);
-}
-/** iPhones only allow speech after a tap has used it once. */
-function readyVoice() {
-  if (ready || !synth) return;
-  ready = true; synth.getVoices();
-  const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u);
+/** Says one of WORDS. Returns whether it could be heard. */
+export function say(word) {
+  if (ctx?.state !== 'running' || !level.voice || !clips[word]) return false;
+  const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + 0.12;
+  s.buffer = clips[word]; g.gain.value = 0.25 + 0.75 * level.sfx;
+  s.connect(g); g.connect(speech); s.start(t);
+  dip(ctx.currentTime, 0.3, s.buffer.duration + 0.1);
+  return true;
 }
 
 /* ---------- instruments ---------- */
@@ -177,10 +171,10 @@ function schedule(ahead) {
 
 /** Offline render used by tools/audio-check.cjs. */
 export async function render(what, seconds, n = 1) {
-  const keep = [ctx, sfx, music, duck, echo, noise, step, at, key, nextKey, timer];
+  const keep = [ctx, sfx, speech, music, duck, echo, noise, step, at, key, nextKey, timer];
   const off = new OfflineAudioContext(1, 44100 * seconds, 44100);
   build(off); step = 0; at = 0.05;
   if (what === 'music') schedule(seconds); else FX[what](0.02, n);
-  [ctx, sfx, music, duck, echo, noise, step, at, key, nextKey, timer] = keep;
+  [ctx, sfx, speech, music, duck, echo, noise, step, at, key, nextKey, timer] = keep;
   return (await off.startRendering()).getChannelData(0);
 }

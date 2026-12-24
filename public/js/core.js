@@ -67,6 +67,22 @@ const PLACES = SHAPES.map((s) => {
 });
 const ROWS = [0, 1, 2, 3].map((r) => (0xff << (8 * r)) | 0);
 const COLS = Array.from({ length: N }, (_, c) => (0x01010101 << c) | 0);
+// For every spot: the neighbouring cells on each side, and how many edges touch the wall.
+PLACES.forEach((all, k) => all.forEach((p) => {
+  const mine = new Set(SHAPES[k].cells.map(([cx, cy]) => (p.y + cy) * N + p.x + cx));
+  p.near = []; p.wall = 0; p.edges = 0;
+  for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+    let lo = 0, hi = 0;
+    for (const [cx, cy] of SHAPES[k].cells) {
+      const x = p.x + cx + dx, y = p.y + cy + dy, i = y * N + x;
+      if (x < 0 || y < 0 || x >= N || y >= N) { p.wall++; p.edges++; } else if (!mine.has(i)) {
+        p.edges++;
+        if (i < 32) lo |= 1 << i; else hi |= 1 << (i - 32);
+      }
+    }
+    p.near.push(lo, hi);
+  }
+}));
 export const pack = (b) => b.reduce((p, v, i) => { if (v) p[i >> 5] |= 1 << (i & 31); return p; }, [0, 0]);
 /** Places a piece and clears full lines. */
 export function put([lo, hi], p) {
@@ -83,6 +99,20 @@ const count = (b) => bits(b[0]) + bits(b[1]);
 const rough = ([lo, hi]) => bits((lo ^ (lo >>> 1)) & 0x7f7f7f7f) + bits((hi ^ (hi >>> 1)) & 0x7f7f7f7f) +
   bits((lo ^ (lo >>> 8)) & 0x00ffffff) + bits((hi ^ (hi >>> 8)) & 0x00ffffff) + bits(((lo >>> 24) ^ hi) & 0xff);
 
+/** How snugly a piece sits in a spot: 1 means every edge touches a block or the wall. */
+function snug(b, p) {
+  let n = p.wall;
+  for (let d = 0; d < 8; d += 2) n += bits(p.near[d] & b[0]) + bits(p.near[d + 1] & b[1]);
+  return n / p.edges;
+}
+/** The best use of a piece on its own: blocks it clears, and how snugly it can sit. */
+export function bestUse(b, i) {
+  let clears = 0, fit = 0;
+  const before = count(b) + SHAPES[i].cells.length;
+  for (const p of open(b, i)) { clears = Math.max(clears, before - count(put(b, p))); fit = Math.max(fit, snug(b, p)); }
+  return { clears, fit };
+}
+
 /** Can all shapes (indexes) be placed in some order? The search is capped, so a "no" may be a "too hard to find". */
 export function solvable(b, set, budget = { n: 6000 }) {
   if (!set.length) return true;
@@ -97,7 +127,7 @@ export function solvable(b, set, budget = { n: 6000 }) {
 }
 
 // How often a set is chosen to help. In every mode the set fits the board in at least one order.
-const HELP = { assisted: 0.95, easy: 0.55, normal: 0.22 };
+const HELP = { assisted: 1, easy: 0.55, normal: 0.22 };
 export const MODES = Object.keys(HELP);
 const SMALL_CHANCE = 0.42; // share of sets with one small piece (1 or 2 blocks)
 const size = (i) => SHAPES[i].cells.length;
@@ -138,6 +168,33 @@ export function sweepSet(board, rng = Math.random, small = false) {
   return beam[0].set;
 }
 
+/** Assisted: every piece should have an obvious home right now, and together they clear a lot. */
+export function perfectSet(board, rng = Math.random) {
+  const start = pack(board), use = SHAPES.map((_, i) => bestUse(start, i));
+  const worth = use.map((u) => (u.clears ? 11 + u.clears * 0.25 : 0) + (u.fit >= 0.8 ? 8 : 0) + u.fit * 6);
+  let beam = [{ b: start, set: [], placed: 0, tiny: 0, sum: 0 }];
+  for (let k = 0; k < 3; k++) {
+    const next = [];
+    for (const st of beam) SHAPES.forEach((s, i) => {
+      const n = s.cells.length, tiny = st.tiny + (n < 3 ? 1 : 0);
+      if (st.set.includes(i) || tiny > 1) return;
+      const taste = worth[i] + n * 0.5 + rng() * 2.5; // a little chance keeps sets from repeating
+      const placed = st.placed + n;
+      let top = null, second = null; // only a piece's two best spots go on
+      for (const p of open(st.b, i)) {
+        const b = put(st.b, p), left = count(b), sum = st.sum + taste + snug(st.b, p) * 5;
+        const v = sum + (placed - left) - rough(b) * 0.35 + (left ? 0 : 14);
+        if (!top || v > top.v) { second = top; top = { b, sum, v }; } else if (!second || v > second.v) second = { b, sum, v };
+      }
+      for (const t of [top, second]) if (t) next.push({ ...t, set: [...st.set, i], placed, tiny });
+    });
+    if (!next.length) return null;
+    next.sort((p, q) => q.v - p.v);
+    beam = next.slice(0, 14);
+  }
+  return beam[0].set.map((v) => [rng(), v]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+}
+
 export function deal(board, rng = Math.random, mode = 'easy') {
   const packed = pack(board), small = rng() < SMALL_CHANCE;
   const trio = () => {
@@ -157,7 +214,7 @@ export function deal(board, rng = Math.random, mode = 'easy') {
     return t;
   };
   const filled = count(packed);
-  const best = (filled > 0 && rng() < HELP[mode] && sweepSet(board, rng, small)) || trio();
+  const best = (filled > 0 && rng() < HELP[mode] && (mode === 'assisted' ? perfectSet(board, rng) : sweepSet(board, rng, small))) || trio();
   const first = Math.floor(rng() * COLORS), hop = 1 + Math.floor(rng() * 2);
   return best.map((shape, i) => ({ shape, color: 1 + ((first + i * hop) % COLORS) })); // three different colours
 }

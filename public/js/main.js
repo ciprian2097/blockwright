@@ -63,7 +63,17 @@ function drawScore(m) {
   }
 }
 const popIn = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2); // overshoots a little
-const PRAISE = ['Nice!', 'Great!', 'Excellent!', 'Unbelievable!'];
+// Words by size of the clear. Each list is shuffled and used up before any word returns.
+const PRAISE = { 3: ['Great', 'Awesome', 'Excellent', 'Amazing'], 4: ['Excellent', 'Amazing', 'Incredible'], 5: ['Incredible', 'Unbelievable'] };
+const VOICE_REST = { 3: 10, 4: 6, 5: 3 }; // moves of silence needed before the voice speaks again
+const bags = {};
+let lastWord = '', quietMoves = 99;
+function praise(lines) {
+  const tier = Math.min(5, lines);
+  if (!bags[tier]?.length) bags[tier] = PRAISE[tier].map((w) => [Math.random(), w]).sort((a, b) => a[0] - b[0]).map((w) => w[1]);
+  if (bags[tier][0] === lastWord && bags[tier].length > 1) bags[tier].push(bags[tier].shift());
+  return (lastWord = bags[tier].shift());
+}
 const FONT = 'Fredoka, ui-rounded, system-ui, sans-serif';
 
 function draw(now) {
@@ -227,6 +237,9 @@ function place(slot, { x: tx, y: ty }) {
     r.cols.forEach((i) => fx.push({ type: 'beam', row: false, i, color: '#fff', t0: now, dur: 380 }));
   }
   if (game.tray.every(Boolean)) dealt = calm.matches ? -1e4 : now + 120;
+  quietMoves++;
+  const word = r.swept ? 'Perfect' : r.lines >= 3 ? praise(r.lines) : r.lines === 2 ? 'Nice' : '';
+  if ((r.lines >= 3 || r.swept) && quietMoves > VOICE_REST[r.swept ? 4 : Math.min(5, r.lines)] && audio.say(word)) quietMoves = 0;
   if (r.lines) {
     audio.play('clear', game.glow); buzz([15, 30, 25]);
     for (const i of r.cleared) {
@@ -237,9 +250,8 @@ function place(slot, { x: tx, y: ty }) {
     }
     const tx2 = Math.max(80, Math.min(L.W - 80, mx));
     if (!r.swept) fx.push({ type: 'text', text: `+${r.gained}`, x: tx2, y: my, size: 30, color: '#fff', t0: now + 60, dur: 1000 });
-    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: PRAISE[Math.min(3, r.lines - 2)], x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: Math.min(58, (L.W - 40) / (PRAISE[Math.min(3, r.lines - 2)].length * 0.56)), tilt: -0.07, color: MATS[mat].accent, t0: now + 120, dur: 1100 });
+    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: `${word}!`, x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: Math.min(58, (L.W - 40) / ((word.length + 1) * 0.56)), tilt: -0.07, color: MATS[mat].accent, t0: now + 120, dur: 1100 });
   }
-  if (r.lines >= 3) audio.say(r.swept ? 'Perfect!' : PRAISE[Math.min(3, r.lines - 2)]);
   if (r.swept) {
     setTimeout(() => warm((game.material + 1) % MATS.length), 2500);
     audio.setKey(game.material); audio.play('sweep'); buzz([30, 40, 30, 40, 60]);
@@ -358,8 +370,7 @@ $('sfx').onchange = () => audio.play('place');
 document.querySelectorAll('.modes input').forEach((o) => {
   o.onchange = () => { settings.mode = o.value; applySettings(); };
 });
-$('voice').onchange = () => { settings.voice = $('voice').checked; applySettings(); audio.say('Great!'); };
-$('voiceRow').hidden = !('speechSynthesis' in window);
+$('voice').onchange = () => { settings.voice = $('voice').checked; applySettings(); audio.say('Great'); };
 $('haptics').onchange = () => { settings.haptics = $('haptics').checked; applySettings(); buzz(20); };
 $('shelf').onchange = () => {
   settings.shelf = $('shelf').checked; applySettings();
@@ -377,7 +388,7 @@ addEventListener('gesturestart', (e) => e.preventDefault()); // no pinch zoom on
 $('install').hidden = !ios || standalone;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; $('install').hidden = false; });
 $('install').onclick = () => { if (prompt) { prompt.prompt(); prompt = null; $('install').hidden = true; } else open('installHelp'); };
-for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => audio.unlock(ev !== 'pointerdown'), { capture: true });
+for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { audio.pause(); drag = null; } else { audio.unlock(); kick(); drawHome(performance.now()); worker?.update().catch(() => {}); } });
 new ResizeObserver(layout).observe(canvas);
 audio.setKey(game.material); applySettings(false); paint(); layout();
@@ -387,6 +398,9 @@ goHome();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const updating = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').then((w) => { worker = w; }).catch(() => {});
+  // The worker is only active once every file is stored on the phone.
+  navigator.serviceWorker.ready.then(() => { $('offline').hidden = false; });
+  navigator.storage?.persist?.().catch(() => {}); // ask the phone not to clear the game to save space
   // A new version waits until the player is on the home screen, never mid-game.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!updating) return;

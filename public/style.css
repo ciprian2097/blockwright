@@ -48,6 +48,7 @@ dialog p { text-align: center; }
 ul { padding-left: 20px; display: grid; gap: 8px; margin-bottom: 6px; }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgb(0 0 0 / .25); border-radius: 16px; padding: 4px; }
 .modes span { font-size: 16px; }
+#offline { font-size: 15px; opacity: .8; }
 #current { color: var(--accent); }
 .modes input { position: absolute; opacity: 0; }
 .modes span { display: grid; place-items: center; min-height: 44px; border-radius: 12px; font-weight: 600; cursor: pointer; }
