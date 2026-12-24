@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Blockwright</title>
+<meta name="description" content="Fit the blocks, clear the bench, change the material.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1d2b33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Blockwright">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <header>
+    <p>Best <strong id="best">0</strong></p>
+    <p id="material"></p>
+    <button id="gear" class="icon" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>
+    </button>
+  </header>
+  <canvas id="stage" role="img" aria-label="Game board"></canvas>
+</main>
+
+<dialog id="help" aria-labelledby="helpTitle">
+  <h1 id="helpTitle">Blockwright</h1>
+  <ul>
+    <li>Drag blocks onto the bench. Full rows and columns clear.</li>
+    <li>Keep clearing to light the window above. More light means more points.</li>
+    <li>Park one awkward piece on the shelf and use it later.</li>
+    <li>Clear the whole bench to work in a new material.</li>
+  </ul>
+  <p id="iosInstall" class="note" hidden>To install: tap Share, then Add to Home Screen.</p>
+  <button id="start" class="primary" autofocus>Play</button>
+</dialog>
+
+<dialog id="settings" aria-labelledby="setTitle">
+  <h2 id="setTitle">Settings</h2>
+  <div class="row"><label for="musicOn">Music</label><input id="musicOn" type="checkbox" class="switch"></div>
+  <input id="music" type="range" min="5" max="100" aria-label="Music volume">
+  <div class="row"><label for="sfxOn">Sound effects</label><input id="sfxOn" type="checkbox" class="switch"></div>
+  <input id="sfx" type="range" min="5" max="100" aria-label="Sound effects volume">
+  <div class="row" id="hapticsRow"><label for="haptics">Vibration</label><input id="haptics" type="checkbox" class="switch"></div>
+  <button id="install" hidden>Install on this device</button>
+  <button id="helpBtn">How to play</button>
+  <button id="restart">Start a new game</button>
+  <button id="done" class="primary" autofocus>Done</button>
+</dialog>
+
+<dialog id="over" aria-labelledby="overTitle">
+  <h2 id="overTitle">No room left</h2>
+  <p id="overScore"></p>
+  <p id="overInfo" class="note"></p>
+  <button id="again" class="primary" autofocus>Play again</button>
+</dialog>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

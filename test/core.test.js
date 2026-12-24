@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave } from '../js/core.js';
+
+const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
+const idx = (w, h) => SHAPES.findIndex((s) => s.w === w && s.h === h && s.cells.length === w * h);
+const p = (shape) => ({ shape, color: 1 });
+const game = (o) => ({ ...newGame(seeded(1)), ...o });
+
+test('pieces stay in bounds and never overlap', () => {
+  const b = Array(64).fill(0); b[0] = 1;
+  const sq = SHAPES[idx(2, 2)];
+  assert.equal(canPlace(b, sq, 0, 0), false);
+  assert.equal(canPlace(b, sq, 1, 0), true);
+  assert.equal(canPlace(b, sq, 7, 0), false);
+  assert.equal(canPlace(b, sq, -1, 3), false);
+});
+
+test('a crossing row and column clear together', () => {
+  const b = Array(64).fill(0);
+  for (let i = 1; i < N; i++) { b[i] = 1; b[i * N] = 1; }
+  b[63] = 2;
+  const r = drop(b, SHAPES[0], 0, 0);
+  assert.equal(r.lines, 2);
+  assert.equal(r.cleared.length, 15);
+  assert.equal(r.board[63], 2);
+});
+
+test('sweeping the board changes material, and the materials wrap', () => {
+  const b = Array(64).fill(0);
+  for (let i = 1; i < N; i++) b[i] = 1;
+  const r = play(game({ board: b, tray: [p(0), p(0), p(0)], material: MATERIALS - 1 }), 0, 0, 0);
+  assert.equal(r.swept, true);
+  assert.equal(r.state.material, 0);
+  assert.equal(r.state.benches, 1);
+  assert.equal(r.gained, 1 + 10 + 250);
+});
+
+test('glow survives two quiet moves and goes out on the third', () => {
+  let g = game({ glow: 3, tray: [p(0), p(0), p(0)] });
+  g = play(g, 0, 0, 0).state; g = play(g, 1, 2, 0).state;
+  assert.equal(g.glow, 3);
+  assert.equal(play(g, 2, 4, 0).state.glow, 0);
+});
+
+test('the shelf holds one piece and refills an emptied tray', () => {
+  const g = shelve(game({ tray: [null, p(3), null] }), 1);
+  assert.equal(g.shelf.shape, 3);
+  assert.ok(g.tray.every(Boolean));
+  assert.equal(shelve(g, 0), null);
+});
+
+test('the game ends only when nothing can be done', () => {
+  const b = Array.from({ length: 64 }, (_, i) => ((i % N) + ((i / N) | 0)) % 2);
+  const sq = p(idx(2, 2));
+  assert.equal(isOver(game({ board: b, tray: [sq, sq, null] })), true);
+  assert.equal(isOver(game({ board: b, tray: [sq, null, null] })), false);
+  assert.equal(isOver(game({ board: b, tray: [sq, null, null], shelf: sq })), true);
+  assert.equal(isOver(game({ board: b, tray: [sq, sq, p(0)] })), false);
+});
+
+test('every dealt set can be placed', () => {
+  const rng = seeded(7);
+  for (let k = 0; k < 60; k++) {
+    const b = Array.from({ length: 64 }, () => (rng() < 0.5 ? 1 : 0));
+    for (let i = 0; i < N; i++) { b[i * N + i] = 0; b[i * N + ((i + 3) % N)] = 0; }
+    assert.ok(solvable(b, deal(b, rng).map((q) => SHAPES[q.shape]), { n: 1e5 }));
+  }
+});
+
+test('damaged saves are rejected', () => {
+  assert.ok(validSave(JSON.parse(JSON.stringify(newGame()))));
+  assert.equal(validSave(null), false);
+  assert.equal(validSave({ ...newGame(), tray: [] }), false);
+  assert.equal(validSave({ ...newGame(), board: Array(64).fill(99) }), false);
+});
