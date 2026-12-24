@@ -1,5 +1,5 @@
-import { N, SHAPES, canPlace, drop, isOver, newGame, play as move, shelve, validSave } from './core.js';
-import { MATS, sprite } from './materials.js';
+import { N, SHAPES, canPlace, drop, isOver, linkMask, newGame, play as move, shelve, validSave } from './core.js';
+import { MATS, sprite, drawMark } from './materials.js';
 import * as audio from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +12,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, haptics: true, shelf: false, ...store.get('settings', {}) };
 let best = store.get('best', 0);
 let saved = store.get('game', null);
+if (saved && !saved.links) saved.links = Array(N * N).fill(0); // saves from before pieces were joined
 let game = validSave(saved) ? { ...saved, useShelf: settings.shelf } : newGame(Math.random, settings.shelf);
 let shake = null, dealt = -1e4, landed = null;
 let L = {}, drag = null, fx = [], raf = 0, shown = game.score, bestAtStart = best;
@@ -21,14 +22,15 @@ function layout() {
   const r = canvas.getBoundingClientRect(), dpr = Math.min(3, devicePixelRatio || 1);
   if (!r.width || !r.height) return;
   canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
-  const W = r.width, H = r.height;
-  // score (0.24) + board (1) + tray (0.34) + gaps
-  const B = Math.floor(Math.min(W - 28, (H - 46) / 1.58, 560) / N) * N;
-  const free = Math.max(0, H - B * 1.58 - 46), top = 8 + free * 0.3;
-  L = { W, H, dpr, B, cell: B / N, bx: (W - B) / 2, by: top + B * 0.24 + 14, head: B * 0.24, ty: 0, th: B * 0.34 };
-  L.ty = L.by + B + 16 + free * 0.35;
+  const W = r.width, H = r.height, snap = (v) => Math.round(v * dpr) / dpr;
+  // score (0.24) + board (1) + tray (0.36) + gaps; blocks are whole device pixels so joins never show gaps
+  const cell = Math.floor((Math.min(W - 28, (H - 60) / 1.6, 560) / N) * dpr) / dpr, B = cell * N;
+  const free = Math.max(0, H - B * 1.6 - 60), top = 6 + free * 0.25;
+  L = { W, H, dpr, B, cell, bx: snap((W - B) / 2), by: snap(top + B * 0.24 + 14), head: B * 0.24, ty: 0, th: B * 0.36 };
+  L.ty = L.by + B + 14 + free * 0.3;
   kick();
 }
+export const metrics = () => ({ ...L, slots: [0, 1, 2, 3].map(slotBox) }); // for the browser tests
 // A shelved piece stays reachable even if the shelf is switched off.
 const slots = () => (game.useShelf || game.shelf ? 4 : 3);
 const slotBox = (i) => {
@@ -38,24 +40,26 @@ const slotBox = (i) => {
 const pieceAt = (i) => (i === 3 ? game.shelf : game.tray[i]);
 
 /* ---------- drawing ---------- */
-function drawPiece(p, px, py, cell, mat = game.material, alpha = 1) {
-  const sp = sprite(mat, p.color, cell * L.dpr);
+const snap = (v) => Math.round(v * L.dpr) / L.dpr;
+function drawPiece(p, px, py, size, alpha = 1, mat = game.material) {
+  const c = Math.max(1, Math.round(size * L.dpr)) / L.dpr, s = SHAPES[p.shape];
+  const ox = snap(px + ((size - c) * s.w) / 2), oy = snap(py + ((size - c) * s.h) / 2);
   x.globalAlpha = alpha;
-  for (const [cx, cy] of SHAPES[p.shape].cells) x.drawImage(sp, px + cx * cell, py + cy * cell, cell, cell);
+  for (const [cx, cy] of s.cells) x.drawImage(sprite(mat, p.color, c * L.dpr, linkMask(s, cx, cy)), ox + cx * c, oy + cy * c, c, c);
   x.globalAlpha = 1;
 }
 function drawScore(m) {
   const cx = L.W / 2;
-  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = `800 ${L.head * 0.58}px ${FONT}`;
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = `600 ${L.head * 0.62}px ${FONT}`;
   x.fillText(Math.round(shown).toLocaleString('en'), cx, L.by - 14 - L.head * 0.62, L.B);
   if (game.glow > 1) {
-    x.fillStyle = '#fff'; x.font = `700 ${Math.max(14, L.head * 0.22)}px ${FONT}`;
+    x.fillStyle = m.accent; x.font = `600 ${Math.max(15, L.head * 0.23)}px ${FONT}`;
     x.fillText(`Combo ×${game.glow}`, cx, L.by - 14 - L.head * 0.14);
   }
 }
 const popIn = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2); // overshoots a little
 const PRAISE = ['Nice!', 'Clean!', 'On fire!', 'Unreal!'];
-const FONT = '"Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif';
+const FONT = 'Fredoka, ui-rounded, system-ui, sans-serif';
 
 function draw(now) {
   const m = MATS[game.material], { cell, bx, by, B } = L;
@@ -63,42 +67,47 @@ function draw(now) {
   const jolt = shake && now < shake.t0 + 320 ? shake.power * (1 - (now - shake.t0) / 320) : 0;
   if (jolt > 0) x.translate(Math.sin(now / 14) * jolt, Math.cos(now / 19) * jolt); else shake = null;
   drawScore(m);
-  x.fillStyle = m.bench; x.beginPath(); x.roundRect(bx - 6, by - 6, B + 12, B + 12, 8); x.fill();
+  x.fillStyle = m.board; x.beginPath(); x.roundRect(bx - 7, by - 7, B + 14, B + 14, 16); x.fill();
   const target = drag && drag.moved ? findTarget() : null;
   const hit = target ? drop(game.board, SHAPES[drag.piece.shape], target.x, target.y, drag.piece.color) : null;
   const hot = new Set(hit?.cleared);
   for (let i = 0; i < N * N; i++) {
     const px = bx + (i % N) * cell, py = by + ((i / N) | 0) * cell;
-    x.fillStyle = m.cell; x.beginPath(); x.roundRect(px + 1, py + 1, cell - 2, cell - 2, 3); x.fill();
+    x.fillStyle = m.cell; x.beginPath(); x.roundRect(px + 1, py + 1, cell - 2, cell - 2, cell * 0.16); x.fill();
     if (game.board[i]) {
-      x.globalAlpha = game.over ? 0.4 : 1;
-      const q = landed?.cells.has(i) ? Math.min(1, (now - landed.t0) / 220) : 1, grow = Math.sin(q * Math.PI) * cell * 0.09;
-      x.drawImage(sprite(game.material, hot.has(i) ? drag.piece.color : game.board[i], cell * L.dpr), px - grow, py - grow, cell + 2 * grow, cell + 2 * grow);
+      x.globalAlpha = game.over ? 0.35 : 1;
+      x.drawImage(sprite(game.material, hot.has(i) ? drag.piece.color : game.board[i], cell * L.dpr, game.links[i]), px, py, cell, cell);
       x.globalAlpha = 1;
+      const q = landed?.cells.has(i) ? 1 - (now - landed.t0) / 240 : 0;
+      if (q > 0) { x.fillStyle = `rgba(255,255,255,${q * 0.5})`; x.fillRect(px + 1, py + 1, cell - 2, cell - 2); }
     }
   }
-  if (target) drawPiece(drag.piece, bx + target.x * cell, by + target.y * cell, cell, game.material, 0.45);
-  if (hot.size) { x.fillStyle = 'rgba(255,255,255,.22)'; for (const i of hot) x.fillRect(bx + (i % N) * cell, by + ((i / N) | 0) * cell, cell, cell); }
+  if (target) drawPiece(drag.piece, bx + target.x * cell, by + target.y * cell, cell, 0.42);
+  if (hot.size) { x.fillStyle = 'rgba(255,255,255,.25)'; for (const i of hot) x.fillRect(bx + (i % N) * cell, by + ((i / N) | 0) * cell, cell, cell); }
 
   for (let i = 0; i < slots(); i++) {
     const s = slotBox(i), p = pieceAt(i);
     if (i === 3) {
       const over = game.useShelf && drag?.moved && drag.slot < 3 && !game.shelf && inside(s, drag.px, drag.py);
-      x.fillStyle = m.bench; x.strokeStyle = over ? '#fff' : m.accent; x.lineWidth = over ? 3 : 1.5;
-      x.beginPath(); x.roundRect(s.x, s.y, s.w, s.h, 8); x.fill(); x.stroke();
+      x.fillStyle = m.board; x.strokeStyle = over ? '#fff' : m.accent; x.lineWidth = over ? 3 : 1.5;
+      x.beginPath(); x.roundRect(s.x, s.y, s.w, s.h, 14); x.fill(); x.stroke();
       if (!p || drag?.slot === 3) {
         x.fillStyle = m.accent; x.font = `600 ${Math.max(12, s.w * 0.17)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
         x.fillText('Hold', s.x + s.w / 2, s.y + s.h / 2);
       }
     }
     if (!p || drag?.slot === i) continue;
-    const sh = SHAPES[p.shape], c = Math.min((s.w - 10) / Math.max(sh.w, 3.6), (s.h - 10) / Math.max(sh.h, 3.6)) * (i < 3 ? popIn((now - dealt - i * 70) / 300) : 1);
+    // Every tray piece uses the same block size, so sizes compare at a glance.
+    const sh = SHAPES[p.shape], c = Math.min(cell * 0.52, (slotBox(0).w - 8) / 5, s.h / 5) * (i < 3 ? popIn((now - dealt - i * 70) / 300) : 1);
     if (c < 1) continue;
     const dead = game.over || !anywhere(sh);
-    drawPiece(p, s.x + (s.w - sh.w * c) / 2, s.y + (s.h - sh.h * c) / 2, c, game.material, dead ? 0.35 : 1);
+    drawPiece(p, s.x + (s.w - sh.w * c) / 2, s.y + (s.h - sh.h * c) / 2, c, dead ? 0.3 : 1);
   }
   drawFx(now);
-  if (drag) { const o = dragOrigin(); drawPiece(drag.piece, o.x, o.y, cell, game.material, 0.95); }
+  if (drag) { const o = dragOrigin();
+    x.shadowColor = 'rgba(8,3,26,.45)'; x.shadowBlur = 14 * L.dpr; x.shadowOffsetY = 8 * L.dpr;
+    drawPiece({ ...drag.piece }, o.x, o.y, cell); x.shadowColor = 'transparent'; x.shadowBlur = x.shadowOffsetY = 0;
+    drawPiece(drag.piece, o.x, o.y, cell); }
 }
 const anywhere = (s) => { for (let i = 0; i < N * N; i++) if (canPlace(game.board, s, i % N, (i / N) | 0)) return true; return false; };
 
@@ -113,15 +122,15 @@ function drawFx(now) {
     } else if (f.type === 'chip') {
       const t = k * f.dur / 1000;
       x.save(); x.globalAlpha = 1 - k; x.translate(f.x + f.vx * t, f.y + f.vy * t + 420 * t * t); x.rotate(f.spin * t);
-      x.fillStyle = f.color; x.fillRect(-f.s / 2, -f.s / 2, f.s, f.s); x.restore();
+      x.fillStyle = f.color; x.beginPath(); x.roundRect(-f.s / 2, -f.s / 2, f.s, f.s, f.s * 0.3); x.fill(); x.restore();
     } else if (f.type === 'beam') { // light racing along a cleared line
       x.globalAlpha = (1 - k) * 0.85; x.fillStyle = f.color;
       const len = L.B * Math.min(1, k * 2.2), th = L.cell * (0.75 * (1 - k) + 0.05), mid = (f.i + 0.5) * L.cell;
       if (f.row) x.fillRect(L.bx + (L.B - len) / 2, L.by + mid - th / 2, len, th);
       else x.fillRect(L.bx + mid - th / 2, L.by + (L.B - len) / 2, th, len);
     } else if (f.type === 'text') {
-      x.globalAlpha = Math.min(1, (1 - k) * 2.5); x.font = `800 ${f.size * (calm.matches ? 1 : Math.max(0.1, popIn(k * 5)))}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.lineWidth = f.size * 0.22; x.lineJoin = 'round'; x.strokeStyle = MATS[game.material].bench;
+      x.globalAlpha = Math.min(1, (1 - k) * 2.5); x.font = `700 ${f.size * (calm.matches ? 1 : Math.max(0.1, popIn(k * 5)))}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = f.size * 0.22; x.lineJoin = 'round'; x.strokeStyle = MATS[game.material].board;
       x.save(); x.translate(f.x, f.y - (calm.matches ? 0 : 26 * k * k)); x.rotate(f.tilt || 0);
       x.strokeText(f.text, 0, f.size * 0.07, L.W - 30); x.strokeText(f.text, 0, 0, L.W - 30);
       const g = x.createLinearGradient(0, -f.size * 0.4, 0, f.size * 0.4);
@@ -166,7 +175,7 @@ function findTarget() {
 }
 const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 canvas.addEventListener('pointerdown', (e) => {
-  if (drag || game.over || (e.button ?? 0) > 0) return;
+  if (drag || game.over || home.inert === false || (e.button ?? 0) > 0) return;
   const [px, py] = pos(e);
   for (let i = 0; i < slots(); i++) if (pieceAt(i) && inside(slotBox(i), px, py)) {
     drag = { id: e.pointerId, slot: i, piece: pieceAt(i), px, py, sx: px, sy: py, moved: false, lift: e.pointerType === 'mouse' ? 0 : L.cell * 1.1 };
@@ -198,7 +207,7 @@ const buzz = (p) => { if (settings.haptics) navigator.vibrate?.(p); };
 function place(slot, { x: tx, y: ty }) {
   const mat = game.material, r = move(game, slot, tx, ty);
   if (!r) return;
-  game = r.state;
+  game = r.state; $('hint').hidden = true; store.set('seen', true);
   const now = performance.now(), s = SHAPES[r.piece.shape];
   const mx = L.bx + (tx + s.w / 2) * L.cell, my = L.by + (ty + s.h / 2) * L.cell;
   audio.play('place'); buzz(12);
@@ -237,37 +246,69 @@ function after() {
 }
 function paint() {
   const m = MATS[game.material], st = document.documentElement.style;
-  st.setProperty('--bg1', m.bg[0]); st.setProperty('--bg2', m.bg[1]); st.setProperty('--accent', m.accent); st.setProperty('--panel', m.bench);
+  st.setProperty('--bg1', m.bg[0]); st.setProperty('--bg2', m.bg[1]); st.setProperty('--accent', m.accent); st.setProperty('--panel', m.cell);
   document.querySelector('meta[name=theme-color]').content = m.bg[0];
-  $('best').textContent = best.toLocaleString('en');
+  $('best').textContent = $('homeBest').querySelector('strong').textContent = best.toLocaleString('en');
+  $('homeBest').hidden = !best;
   canvas.setAttribute('aria-label', `Game board. Score ${game.score}.`);
 }
 
+/* ---------- home ---------- */
+const home = $('home'), mark = $('mark');
+let markStart = 0;
+function drawHome(now) {
+  const dpr = Math.min(3, devicePixelRatio || 1), px = Math.round(mark.clientWidth * dpr), c = Math.floor(px / 6), o = Math.round((px - c * 5) / 2);
+  if (!px) return;
+  if (mark.width !== px) mark.width = mark.height = px;
+  const m = mark.getContext('2d'); m.clearRect(0, 0, px, px);
+  const t = calm.matches ? 1e4 : now - markStart;
+  drawMark(m, o, o, c, game.material, (i) => { // pieces drop in from the bottom up
+    const k = Math.max(0, Math.min(1, (t - (5 - i) * 90) / 420));
+    return [0, -(1 - popIn(k)) * 1.6, Math.min(1, k * 3)];
+  });
+  if (t < 1100 && !home.inert) requestAnimationFrame(drawHome);
+}
+const inProgress = () => !game.over && game.score > 0;
+let reload = false;
+function goHome() {
+  if (reload) return location.reload();
+  $('game').inert = true; home.inert = false; drag = null;
+  $('playBtn').textContent = inProgress() ? 'Continue' : 'Play'; $('newBtn').hidden = !inProgress();
+  markStart = performance.now(); requestAnimationFrame(drawHome);
+}
+function goPlay() {
+  if (game.over) restart();
+  home.inert = true; $('game').inert = false; $('hint').hidden = store.get('seen', false) || game.score > 0;
+  dealt = calm.matches ? -1e4 : performance.now(); kick();
+}
+$('playBtn').onclick = goPlay;
+$('toHome').onclick = goHome;
+$('newBtn').onclick = () => open('confirm');
+
 /* ---------- dialogs ---------- */
 const open = (id) => { if (!$(id).open) $(id).showModal(); };
+document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
+document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d && d.id !== 'over') d.close(); }));
 function showOver() {
-  if (!game.over) return;
+  if (!game.over || !home.inert) return;
   const record = game.score > bestAtStart && game.score > 0;
   $('overTitle').textContent = record ? 'New best!' : 'Game over';
   $('overScore').textContent = game.score.toLocaleString('en');
-  $('overInfo').textContent = `Best ${best.toLocaleString('en')}`;
+  $('overInfo').textContent = record ? '' : `Best ${best.toLocaleString('en')}`;
   open('over');
 }
 function restart() {
-  game = newGame(Math.random, settings.shelf); shown = 0; fx = []; landed = shake = null; dealt = calm.matches ? -1e4 : performance.now(); bestAtStart = best; audio.setKey(0); after(); kick();
+  game = newGame(Math.random, settings.shelf); shown = 0; fx = []; landed = shake = null; dealt = calm.matches ? -1e4 : performance.now();
+  bestAtStart = best; audio.setKey(0); after(); kick();
 }
 $('again').onclick = () => { $('over').close(); restart(); };
+$('overHome').onclick = () => { $('over').close(); goHome(); };
 $('over').addEventListener('cancel', (e) => e.preventDefault());
-$('gear').onclick = () => { resetConfirm(); open('settings'); };
-$('done').onclick = () => $('settings').close();
-$('helpBtn').onclick = () => { $('settings').close(); open('help'); };
-$('start').onclick = () => { $('help').close(); store.set('seen', true); };
-let armed = false;
-const resetConfirm = () => { armed = false; $('restart').textContent = 'Restart'; };
-$('restart').onclick = () => {
-  if (!armed && game.score) { armed = true; $('restart').textContent = 'Tap again to restart'; return; }
-  $('settings').close(); restart();
-};
+$('gear').onclick = () => { $('restart').hidden = false; open('settings'); };
+$('homeGear').onclick = () => { $('restart').hidden = true; open('settings'); };
+$('homeHelp').onclick = () => open('help');
+$('restart').onclick = () => { $('settings').close(); if (inProgress()) open('confirm'); else restart(); };
+$('confirmYes').onclick = () => { $('confirm').close(); restart(); goPlay(); };
 function applySettings(save = true) {
   for (const k of ['sfx', 'music']) { $(k).value = settings[k]; $(k + 'On').checked = settings[k + 'On']; $(k).disabled = !settings[k + 'On']; }
   $('haptics').checked = settings.haptics; $('shelf').checked = settings.shelf;
@@ -292,12 +333,21 @@ $('hapticsRow').hidden = !navigator.vibrate;
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let prompt;
-$('iosInstall').hidden = !ios || standalone;
+$('install').hidden = !ios || standalone;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; $('install').hidden = false; });
-$('install').onclick = async () => { $('install').hidden = true; await prompt?.prompt(); prompt = null; };
+$('install').onclick = () => { if (prompt) { prompt.prompt(); prompt = null; $('install').hidden = true; } else open('installHelp'); };
 for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { audio.pause(); drag = null; } else { audio.unlock(); kick(); } });
 new ResizeObserver(layout).observe(canvas);
 audio.setKey(game.material); applySettings(false); paint(); layout();
-if (!store.get('seen', false)) open('help'); else if (game.over) showOver();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {});
+document.fonts?.ready.then(kick);
+goHome();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const updating = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // A new version waits until the player is on the home screen, never mid-game.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!updating) return;
+    if (home.inert || document.querySelector('dialog[open]')) reload = true; else location.reload();
+  });
+}

@@ -6,36 +6,51 @@
 <title>Blockwright</title>
 <meta name="description" content="Drop blocks, clear lines, build combos.">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#17a08c">
+<meta name="theme-color" content="#4a3490">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Blockwright">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="preload" href="./fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<main>
+<main id="game" class="screen" inert>
   <header>
-    <p>Best <strong id="best">0</strong></p>
-    <button id="gear" class="icon" aria-label="Settings">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>
-    </button>
+    <button id="toHome" class="icon" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></svg></button>
+    <p><span>Best</span> <strong id="best">0</strong></p>
+    <button id="gear" class="icon" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>
   </header>
   <canvas id="stage" role="img" aria-label="Game board"></canvas>
+  <p id="hint" hidden>Drag a piece onto the board</p>
 </main>
 
+<section id="home" class="screen">
+  <canvas id="mark" aria-hidden="true"></canvas>
+  <h1>Blockwright</h1>
+  <p id="homeBest">Best <strong>0</strong></p>
+  <div class="actions">
+    <button id="playBtn" class="primary">Play</button>
+    <button id="newBtn" hidden>New game</button>
+  </div>
+  <nav>
+    <button id="homeHelp">How to play</button>
+    <button id="homeGear">Settings</button>
+    <button id="install" hidden>Install</button>
+  </nav>
+</section>
+
 <dialog id="help" aria-labelledby="helpTitle">
-  <h1 id="helpTitle">Blockwright</h1>
+  <h2 id="helpTitle">How to play</h2>
   <ul>
-    <li>Drag blocks onto the board.</li>
+    <li>Drag pieces onto the board.</li>
     <li>Fill a row or column to clear it.</li>
     <li>Keep clearing to build your combo.</li>
     <li>Empty the board to unlock a new look.</li>
   </ul>
-  <p id="iosInstall" class="note" hidden>To install: tap Share, then Add to Home Screen.</p>
-  <button id="start" class="primary" autofocus>Play</button>
+  <button data-close class="primary" autofocus>Got it</button>
 </dialog>
 
 <dialog id="settings" aria-labelledby="setTitle">
@@ -46,17 +61,29 @@
   <input id="sfx" type="range" min="5" max="100" aria-label="Sound effects volume">
   <div class="row" id="hapticsRow"><label for="haptics">Vibration</label><input id="haptics" type="checkbox" class="switch"></div>
   <div class="row"><label for="shelf">Hold slot</label><input id="shelf" type="checkbox" class="switch"></div>
-  <button id="install" hidden>Install on this device</button>
-  <button id="helpBtn">How to play</button>
   <button id="restart">Restart</button>
-  <button id="done" class="primary" autofocus>Done</button>
+  <button data-close class="primary" autofocus>Done</button>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirmTitle">
+  <h2 id="confirmTitle">Start over?</h2>
+  <p>Your current game will be lost.</p>
+  <button id="confirmYes" class="primary">Start over</button>
+  <button data-close>Cancel</button>
+</dialog>
+
+<dialog id="installHelp" aria-labelledby="installTitle">
+  <h2 id="installTitle">Install</h2>
+  <p>In Safari, tap Share, then Add to Home Screen.</p>
+  <button data-close class="primary" autofocus>OK</button>
 </dialog>
 
 <dialog id="over" aria-labelledby="overTitle">
   <h2 id="overTitle">Game over</h2>
   <p id="overScore"></p>
-  <p id="overInfo" class="note"></p>
+  <p id="overInfo"></p>
   <button id="again" class="primary" autofocus>Play again</button>
+  <button id="overHome">Home</button>
 </dialog>
 <script type="module" src="./js/main.js"></script>
 </body>

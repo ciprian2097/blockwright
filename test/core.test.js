@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave } from '../public/js/core.js';
+import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave, linkMask } from '../public/js/core.js';
 
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const idx = (w, h) => SHAPES.findIndex((s) => s.w === w && s.h === h && s.cells.length === w * h);
@@ -80,4 +80,30 @@ test('damaged saves are rejected', () => {
   assert.equal(validSave(null), false);
   assert.equal(validSave({ ...newGame(), tray: [] }), false);
   assert.equal(validSave({ ...newGame(), board: Array(64).fill(99) }), false);
+});
+
+test('sets are varied, with some small pieces but never mostly small', () => {
+  const rng = seeded(5), sizes = [];
+  for (let k = 0; k < 150; k++) {
+    const b = Array.from({ length: 64 }, () => (rng() < (k % 5) * 0.09 ? 1 : 0));
+    for (let i = 0; i < N; i++) { b[i * N + i] = 0; b[i * N + ((i + 3) % N)] = 0; }
+    const set = deal(b, rng).map((q) => SHAPES[q.shape].cells.length);
+    sizes.push(...set);
+    if (k % 5 < 3) assert.ok(set.filter((n) => n < 3).length <= 1, String(set));
+  }
+  const avg = sizes.reduce((a, n) => a + n, 0) / sizes.length;
+  const small = sizes.filter((n) => n < 3).length / sizes.length;
+  assert.ok(avg >= 3.7, `average ${avg}`);
+  assert.ok(small > 0.07 && small < 0.22, `small ${small}`);
+});
+
+test('blocks of one piece stay joined until a line cuts them', () => {
+  const sq = idx(2, 2);
+  assert.equal(linkMask(SHAPES[sq], 0, 0), 2 | 4);
+  const b = Array(64).fill(0);
+  for (let i = 2; i < N; i++) b[i] = 1;
+  const g = play(game({ board: b, tray: [p(sq), p(0), p(0)] }), 0, 0, 0).state;
+  assert.equal(g.links[0], 0);
+  assert.equal(g.links[N], 2);
+  assert.equal(g.links[N + 1], 8);
 });

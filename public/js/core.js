@@ -11,19 +11,18 @@ const S = (weight, ...rows) => {
   return { weight, cells, w: Math.max(...rows.map((r) => r.length)), h: rows.length };
 };
 export const SHAPES = [
-  S(2, '#'), S(3, '##'), S(3, '#', '#'),
-  S(4, '###'), S(4, '#', '#', '#'),
+  S(1, '#'), S(2, '##'), S(2, '#', '#'),
+  S(3, '###'), S(3, '#', '#', '#'),
   S(4, '####'), S(4, '#', '#', '#', '#'),
   S(2, '#####'), S(2, '#', '#', '#', '#', '#'),
   S(6, '##', '##'), S(4, '###', '###'), S(4, '##', '##', '##'), S(2, '###', '###', '###'),
-  S(2, '#.', '##'), S(2, '.#', '##'), S(2, '##', '#.'), S(2, '##', '.#'),
+  S(1.5, '#.', '##'), S(1.5, '.#', '##'), S(1.5, '##', '#.'), S(1.5, '##', '.#'),
   S(2, '#..', '###'), S(2, '..#', '###'), S(2, '###', '#..'), S(2, '###', '..#'),
   S(2, '#.', '#.', '##'), S(2, '.#', '.#', '##'), S(2, '##', '#.', '#.'), S(2, '##', '.#', '.#'),
   S(2, '.#.', '###'), S(2, '###', '.#.'), S(2, '#.', '##', '#.'), S(2, '.#', '##', '.#'),
   S(2, '##.', '.##'), S(2, '.##', '##.'), S(2, '#.', '##', '.#'), S(2, '.#', '##', '#.'),
   S(1, '#..', '#..', '###'), S(1, '..#', '..#', '###'), S(1, '###', '#..', '#..'), S(1, '###', '..#', '..#'),
 ];
-const TOTAL = SHAPES.reduce((a, s) => a + s.weight, 0);
 
 export const canPlace = (b, s, x, y) =>
   x >= 0 && y >= 0 && x + s.w <= N && y + s.h <= N &&
@@ -94,47 +93,77 @@ export function tidiest(b, shapes, width = 6) {
 const SWEEP_MAX = 44;
 // Help starts generous and fades a little as the score grows.
 const sweepChance = (score) => 0.65 - 0.15 * Math.min(1, score / 25000);
+const SMALL_CHANCE = 0.42; // share of sets with one small piece (1 or 2 blocks)
+const size = (i) => SHAPES[i].cells.length;
+const draw = (rng, ok = () => true) => {
+  const pool = SHAPES.map((s, i) => i).filter(ok);
+  let r = rng() * pool.reduce((a, i) => a + SHAPES[i].weight, 0);
+  return pool.find((i) => (r -= SHAPES[i].weight) < 0) ?? pool[0];
+};
+/** A set worth playing: varied, with at most one tiny piece. */
+export const goodSet = (t) => new Set(t).size === 3 && t.filter((i) => size(i) < 3).length <= 1 && t.reduce((a, i) => a + size(i), 0) >= 9;
 
-/** Three pieces that can sweep the board, or tidy it as much as possible, so sweeping is a real goal. */
-export function sweepSet(board, rng = Math.random) {
-  let beam = [{ b: board, set: [] }];
+/** Three pieces (one small at most) that sweep the board or clear as many blocks as possible. */
+export function sweepSet(board, rng = Math.random, small = false) {
+  let beam = [{ b: board, set: [], placed: 0 }];
   for (let k = 0; k < 3; k++) {
     const next = [];
+    let done = null;
     for (const st of beam) SHAPES.forEach((s, i) => {
-      if (st.set.includes(i)) return; // keep the set varied
-      for (const b of moves(st.b, s)) next.push({ b, set: [...st.set, i], c: count(b) + rng() * 3 });
+      if (st.set.includes(i) || (s.cells.length < 3) !== (small && k === 2)) return;
+      for (const b of moves(st.b, s)) {
+        const left = count(b), placed = st.placed + s.cells.length, n = { b, set: [...st.set, i], placed };
+        // Judge by blocks cleared, not blocks left: that would always favour tiny pieces.
+        n.c = left - placed + rng() * 3;
+        if (!left && (!done || n.c < done.c)) done = n;
+        next.push(n);
+      }
     });
-    if (!next.length) return null;
-    beam = next.sort((p, q) => p.c - q.c).slice(0, 5);
-    const done = beam.find((n) => !count(n.b));
     if (done) {
-      while (done.set.length < 3) done.set.push(Math.floor(rng() * SHAPES.length)); // fits a bare board
+      while (done.set.length < 3) {
+        const tiny = small && done.set.length === 2;
+        done.set.push(draw(rng, (i) => (size(i) < 3) === tiny && !done.set.includes(i)));
+      }
       return done.set.map((v) => [rng(), v]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
     }
+    if (!next.length) return null;
+    beam = next.sort((p, q) => p.c - q.c).slice(0, 6);
   }
-  return beam[0].set; // no sweep yet, but this set brings one closer
+  return beam[0].set;
 }
 
 export function deal(board, rng = Math.random, score = 0) {
-  const pick = () => {
-    let r = rng() * TOTAL;
-    return Math.max(0, SHAPES.findIndex((s) => (r -= s.weight) < 0));
-  };
+  const small = rng() < SMALL_CHANCE;
   const trio = () => {
     for (let i = 0; i < 40; i++) {
-      const t = [pick(), pick(), pick()];
-      if (solvable(board, t.map((k) => SHAPES[k]))) return t;
+      const t = [draw(rng, (k) => (size(k) < 3) === small), draw(rng, (k) => size(k) > 2), draw(rng, (k) => size(k) > 2)]
+        .map((v) => [rng(), v]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+      if (goodSet(t) && solvable(board, t.map((k) => SHAPES[k]))) return t;
     }
-    return [0, 0, 0]; // single blocks always fit
+    // Crowded board: build a set piece by piece from whatever still fits.
+    const t = [];
+    for (let b = board; t.length < 3;) {
+      const big = draw(rng, (i) => fits(b, SHAPES[i]) && (size(i) > 2 || !SHAPES.some((s) => s.cells.length > 2 && fits(b, s))));
+      t.push(big);
+      b = [...moves(b, SHAPES[big])].sort((p, q) => count(p) - count(q))[0];
+    }
+    return t;
   };
   const filled = count(board);
-  const best = (filled > 0 && filled <= SWEEP_MAX && rng() < sweepChance(score) && sweepSet(board, rng)) || trio();
-  return best.map((shape) => ({ shape, color: 1 + Math.floor(rng() * COLORS) }));
+  const best = (filled > 0 && filled <= SWEEP_MAX && rng() < sweepChance(score) && sweepSet(board, rng, small)) || trio();
+  const first = Math.floor(rng() * COLORS), hop = 1 + Math.floor(rng() * 2);
+  return best.map((shape, i) => ({ shape, color: 1 + ((first + i * hop) % COLORS) })); // three different colours
 }
+
+/** Which neighbours belong to the same piece: 1 up, 2 right, 4 down, 8 left. */
+export const linkMask = (s, x, y) => {
+  const has = (a, b) => s.cells.some(([p, q]) => p === a && q === b);
+  return (has(x, y - 1) && 1) | (has(x + 1, y) && 2) | (has(x, y + 1) && 4) | (has(x - 1, y) && 8);
+};
 
 export function newGame(rng = Math.random, useShelf = false) {
   const board = Array(N * N).fill(0);
-  return { board, tray: deal(board, rng), shelf: null, useShelf, score: 0, glow: 0, quiet: 0, material: 0, benches: 0, over: false };
+  return { board, links: Array(N * N).fill(0), tray: deal(board, rng), shelf: null, useShelf, score: 0, glow: 0, quiet: 0, material: 0, benches: 0, over: false };
 }
 
 const settle = (g, rng) => {
@@ -155,7 +184,15 @@ export function play(g, slot, x, y, rng = Math.random) {
   if (!piece || g.over || !canPlace(g.board, SHAPES[piece.shape], x, y)) return null;
   const s = SHAPES[piece.shape];
   const r = drop(g.board, s, x, y, piece.color);
-  const n = { ...g, board: r.board, tray: g.tray.slice() };
+  const n = { ...g, board: r.board, tray: g.tray.slice(), links: g.links.slice() };
+  for (const [cx, cy] of s.cells) n.links[(y + cy) * N + x + cx] = linkMask(s, cx, cy);
+  for (const i of r.cleared) { // cut the ties to blocks that are gone
+    n.links[i] = 0;
+    if (i >= N) n.links[i - N] &= ~4;
+    if (i < N * (N - 1)) n.links[i + N] &= ~1;
+    if (i % N) n.links[i - 1] &= ~2;
+    if (i % N < N - 1) n.links[i + 1] &= ~8;
+  }
   if (slot === 3) n.shelf = null; else n.tray[slot] = null;
   let gained = s.cells.length;
   if (r.lines) {
@@ -181,6 +218,7 @@ export function validSave(g) {
   const piece = (p) => p === null || (p && SHAPES[p.shape] && p.color >= 1 && p.color <= COLORS);
   return !!g && Array.isArray(g.board) && g.board.length === N * N &&
     g.board.every((c) => Number.isInteger(c) && c >= 0 && c <= COLORS) &&
+    Array.isArray(g.links) && g.links.length === N * N && g.links.every((c) => c >= 0 && c < 16) &&
     Array.isArray(g.tray) && g.tray.length === 3 && g.tray.every(piece) && piece(g.shelf) &&
     [g.score, g.glow, g.quiet, g.benches].every((v) => Number.isInteger(v) && v >= 0) &&
     g.material >= 0 && g.material < MATERIALS;

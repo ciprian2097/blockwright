@@ -1,7 +1,7 @@
 # Blockwright
 
 A private, ad-free block puzzle that installs on a phone (PWA) and works offline.
-Plain HTML, CSS and JavaScript: no build step, no server, no accounts. Scores stay on the device.
+Home screen, saved game, settings, seven looks. Plain HTML, CSS and JavaScript: no build step, no server, no accounts. Scores stay on the device.
 
 - Fit pieces on the 8×8 board; full rows and columns clear.
 - Consecutive clears build a combo that multiplies points.
@@ -24,3 +24,5 @@ After every change, bump `VERSION` in `public/sw.js`, otherwise phones keep the 
 ## Layout
 
 In `public/`: `js/core.js` rules · `js/materials.js` block textures · `js/audio.js` synthesised music and effects · `js/main.js` drawing, input, dialogs
+
+Font: Fredoka, SIL Open Font License (`public/fonts/LICENSE.txt`).
