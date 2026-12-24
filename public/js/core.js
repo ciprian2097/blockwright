@@ -116,6 +116,27 @@ export function bestUse(b, i) {
   return { clears, fit };
 }
 
+/** Spots where a piece belongs right now: it completes a line there or slots in snugly. */
+const GOOD_FIT = 0.8;
+export function homes(b, i) {
+  const before = count(b) + SHAPES[i].cells.length;
+  return open(b, i).filter((p) => count(put(b, p)) < before || snug(b, p) >= GOOD_FIT);
+}
+/** How many of these pieces have a home at the same time, without needing the same spot. */
+export function housed(b, set) {
+  const all = set.map((i) => homes(b, i));
+  const best = (k, lo, hi) => {
+    if (k === set.length) return 0;
+    let n = best(k + 1, lo, hi);
+    for (const p of all[k]) {
+      if (n === set.length - k) break;
+      if (!(p.lo & lo) && !(p.hi & hi)) n = Math.max(n, 1 + best(k + 1, lo | p.lo, hi | p.hi));
+    }
+    return n;
+  };
+  return best(0, 0, 0);
+}
+
 /** Can all shapes (indexes) be placed in some order? The search is capped, so a "no" may be a "too hard to find". */
 export function solvable(b, set, budget = { n: 6000 }) {
   if (!set.length) return true;
@@ -130,7 +151,8 @@ export function solvable(b, set, budget = { n: 6000 }) {
 }
 
 // How often a set is chosen to help. In every mode the set fits the board in at least one order.
-const HELP = { assisted: 1, easy: 0.68, normal: 0.22 };
+const HELP = { assisted: 1, easy: 1, normal: 0.22 };
+const EASY_CHANCE = 0.25; // how often one of its three pieces is random
 export const MODES = Object.keys(HELP);
 const SMALL_CHANCE = 0.42; // share of sets with one small piece (1 or 2 blocks)
 const size = (i) => SHAPES[i].cells.length;
@@ -171,31 +193,51 @@ export function sweepSet(board, rng = Math.random, small = false) {
   return beam[0].set;
 }
 
-/** Assisted, and Easy when it helps: every piece should have an obvious home right now, and together they clear a lot. */
+/** Three pieces that each have a home of their own on the board right now, and together clear a lot. */
 export function perfectSet(board, rng = Math.random) {
-  const start = pack(board), use = SHAPES.map((_, i) => bestUse(start, i));
-  const worth = use.map((u) => (u.clears ? 11 + u.clears * 0.25 : 0) + multi(u.clears) * 14 + (u.fit >= 0.8 ? 8 : 0) + u.fit * 6);
-  let beam = [{ b: start, set: [], placed: 0, tiny: 0, sum: 0 }];
+  const start = pack(board), full = count(start);
+  // What each spot is worth to someone looking at the board now.
+  const value = SHAPES.map((s, i) => new Map(open(start, i).map((p) => {
+    const cleared = full + s.cells.length - count(put(start, p)), fit = snug(start, p);
+    return [p, (cleared || fit >= GOOD_FIT ? 40 : 0) + (cleared ? 6 + cleared * 0.25 + multi(cleared) * 12 : 0) + fit * 10];
+  })));
+  let beam = [{ b: start, set: [], placed: 0, tiny: 0, sum: 0, lo: 0, hi: 0 }];
   for (let k = 0; k < 3; k++) {
     const next = [];
     for (const st of beam) SHAPES.forEach((s, i) => {
       const n = s.cells.length, tiny = st.tiny + (n < 3 ? 1 : 0);
       if (st.set.includes(i) || tiny > 1) return;
-      const taste = worth[i] + n * 0.5 + rng() * 2.5; // a little chance keeps sets from repeating
-      const placed = st.placed + n;
+      const taste = n * 0.8 + rng() * 5; // a little chance keeps sets from repeating
+      const placed = st.placed + n, had = count(st.b) + n;
       let top = null, second = null; // only a piece's two best spots go on
       for (const p of open(st.b, i)) {
-        const b = put(st.b, p), left = count(b), sum = st.sum + taste + snug(st.b, p) * 5 + multi(count(st.b) + n - left) * 8;
-        const v = sum + (placed - left) - rough(b) * 0.35 + (left ? 0 : 14);
-        if (!top || v > top.v) { second = top; top = { b, sum, v }; } else if (!second || v > second.v) second = { b, sum, v };
+        const b = put(st.b, p), left = count(b);
+        const own = !(p.lo & st.lo) && !(p.hi & st.hi) && value[i].get(p); // no two pieces want the same spot
+        const sum = st.sum + taste + (own || snug(st.b, p) * 10 + (left < had ? 8 : 0)) + multi(had - left) * 6;
+        const v = sum + (placed - left) - rough(b) * 0.5 + (left ? 0 : 20);
+        if (!top || v > top.v) { second = top; top = { b, sum, v, p }; } else if (!second || v > second.v) second = { b, sum, v, p };
       }
-      for (const t of [top, second]) if (t) next.push({ ...t, set: [...st.set, i], placed, tiny });
+      for (const t of [top, second]) if (t) next.push({ ...t, set: [...st.set, i], placed, tiny, lo: st.lo | t.p.lo, hi: st.hi | t.p.hi });
     });
     if (!next.length) return null;
     next.sort((p, q) => q.v - p.v);
-    beam = next.slice(0, 14);
+    // The same pieces in another order lead to the same place: keep each trio once or twice.
+    const seen = {};
+    beam = next.filter((n) => { const key = [...n.set].sort((a, b) => a - b).join(); return (seen[key] = (seen[key] ?? 0) + 1) <= 2; }).slice(0, 24);
   }
   return beam[0].set.map((v) => [rng(), v]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+}
+/** Easy: a perfect set, but now and then one of its pieces is left to chance. */
+function easySet(board, rng) {
+  const set = perfectSet(board, rng);
+  if (!set || rng() >= EASY_CHANCE) return set;
+  const k = Math.floor(rng() * 3), b = pack(board);
+  for (let n = 0; n < 12; n++) {
+    const t = set.slice();
+    t[k] = draw(rng, (i) => size(i) > 2);
+    if (goodSet(t) && solvable(b, t)) return t;
+  }
+  return set;
 }
 
 export function deal(board, rng = Math.random, mode = 'easy') {
@@ -217,7 +259,7 @@ export function deal(board, rng = Math.random, mode = 'easy') {
     return t;
   };
   const filled = count(packed);
-  const best = (filled > 0 && rng() < HELP[mode] && (mode === 'normal' ? sweepSet(board, rng, small) : perfectSet(board, rng))) || trio();
+  const best = (filled > 0 && rng() < HELP[mode] && (mode === 'normal' ? sweepSet(board, rng, small) : mode === 'easy' ? easySet(board, rng) : perfectSet(board, rng))) || trio();
   const first = Math.floor(rng() * COLORS), hop = 1 + Math.floor(rng() * 2);
   return best.map((shape, i) => ({ shape, color: 1 + ((first + i * hop) % COLORS) })); // three different colours
 }

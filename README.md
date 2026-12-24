@@ -5,7 +5,7 @@ Home screen, saved game, settings, seven looks. Plain HTML, CSS and JavaScript: 
 
 - Fit pieces on the 8×8 board; full rows and columns clear.
 - Consecutive clears build a combo that multiplies points.
-- Assisted deals the pieces you need, Easy (default) helps about two times in three, Normal now and then. Every set fits. Chosen before a game starts and fixed until it ends.
+- Assisted deals three pieces that each have a good spot of their own, whenever the board allows it. Easy (default) does the same, but in one set out of four a piece is random. Normal helps now and then. Every set fits. Chosen before a game starts and fixed until it ends.
 - The voice praises big clears and runs of smaller ones, with a rest in between: `public/js/praise.js`.
 - Optional hold slot (Settings, off by default) holds one piece for later.
 - Clearing the whole board moves on to the next of seven materials.

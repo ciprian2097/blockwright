@@ -12,7 +12,7 @@ test('single lines are praised only in a run', () => {
 test('the voice rests between words, except for the biggest moments', () => {
   const cheer = cheerleader(), two = { lines: 2, swept: false, streak: 1 }, none = { lines: 0, swept: false, streak: 0 };
   assert.ok(cheer(two));
-  assert.equal(cheer(two), null);
+  for (const m of [two, none]) assert.equal(cheer(m), null);
   assert.ok(cheer(two));
   for (const m of [one(3), one(4), none]) assert.equal(cheer(m), null);
   assert.ok(cheer(one(5)));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave, pack, put, MODES } from '../public/js/core.js';
+import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave, pack, put, MODES, housed } from '../public/js/core.js';
 
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const idx = (w, h) => SHAPES.findIndex((s) => s.w === w && s.h === h && s.cells.length === w * h);
@@ -126,4 +126,16 @@ test('each mode helps less than the one before', () => {
   };
   const [a, e, n] = MODES.map(cleared);
   assert.ok(a > e && e > n, `${a}, ${e}, ${n}`);
+});
+
+test('helpful modes deal pieces that each have a spot of their own', () => {
+  // Two gaps to finish and one corner to fill, far apart from each other.
+  const board = Array(64).fill(0);
+  for (let x = 0; x < 6; x++) board[x] = board[8 + x] = 1;
+  for (let x = 2; x < 8; x++) board[5 * 8 + x] = 2;
+  for (let x = 3; x < 8; x++) board[7 * 8 + x] = 3;
+  for (let i = 0; i < 20; i++) assert.equal(housed(pack(board), deal(board, Math.random, 'assisted').map((p) => p.shape)), 3);
+  let two = 0;
+  for (let i = 0; i < 40; i++) if (housed(pack(board), deal(board, Math.random, 'easy').map((p) => p.shape)) >= 2) two++;
+  assert.equal(two, 40);
 });

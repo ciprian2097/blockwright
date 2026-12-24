@@ -1,10 +1,10 @@
 // When the voice speaks and what it says: big clears, and runs of smaller ones.
 // Rest is how many silent moves must pass before that level may speak again.
 export const LEVELS = {
-  good: { words: ['Great', 'Awesome', 'Excellent'], rest: 1 },
-  run: { words: ['Great', 'Awesome', 'Excellent', 'Amazing'], rest: 2 },
-  longRun: { words: ['Excellent', 'Amazing', 'Incredible'], rest: 2 },
-  triple: { words: ['Amazing', 'Incredible'], rest: 0 },
+  good: { words: ['Great', 'Awesome', 'Excellent'], rest: 2 },
+  run: { words: ['Great', 'Awesome', 'Excellent', 'Amazing'], rest: 3 },
+  longRun: { words: ['Excellent', 'Amazing', 'Incredible'], rest: 3 },
+  triple: { words: ['Amazing', 'Incredible'], rest: 1 },
   huge: { words: ['Incredible', 'Unbelievable'], rest: 0 },
   sweep: { words: ['Perfect'], rest: 0 },
 };
