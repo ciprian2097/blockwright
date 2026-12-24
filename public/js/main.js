@@ -11,11 +11,13 @@ const canvas = $('stage'), x = canvas.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const settings = { sfxOn: true, sfx: 80, musicOn: true, music: 50, haptics: true, shelf: false, ...store.get('settings', {}) };
 let best = store.get('best', 0);
+// Remembers the record to beat, so "New best!" survives closing the game.
+const fresh = () => ({ ...newGame(Math.random, settings.shelf), toBeat: best });
 let saved = store.get('game', null);
 if (saved && !saved.links) saved.links = Array(N * N).fill(0); // saves from before pieces were joined
-let game = validSave(saved) ? { ...saved, useShelf: settings.shelf } : newGame(Math.random, settings.shelf);
+let game = validSave(saved) ? { ...saved, useShelf: settings.shelf } : fresh();
 let shake = null, dealt = -1e4, landed = null;
-let L = {}, drag = null, fx = [], raf = 0, shown = game.score, bestAtStart = best;
+let L = {}, drag = null, fx = [], raf = 0, shown = game.score;
 
 /* ---------- layout ---------- */
 function layout() {
@@ -68,7 +70,7 @@ function draw(now) {
   if (jolt > 0) x.translate(Math.sin(now / 14) * jolt, Math.cos(now / 19) * jolt); else shake = null;
   drawScore(m);
   x.fillStyle = m.board; x.beginPath(); x.roundRect(bx - 7, by - 7, B + 14, B + 14, 16); x.fill();
-  const target = drag && drag.moved ? findTarget() : null;
+  const land = landing(), target = land.spot;
   const hit = target ? drop(game.board, SHAPES[drag.piece.shape], target.x, target.y, drag.piece.color) : null;
   const hot = new Set(hit?.cleared);
   for (let i = 0; i < N * N; i++) {
@@ -88,7 +90,7 @@ function draw(now) {
   for (let i = 0; i < slots(); i++) {
     const s = slotBox(i), p = pieceAt(i);
     if (i === 3) {
-      const over = game.useShelf && drag?.moved && drag.slot < 3 && !game.shelf && inside(s, drag.px, drag.py);
+      const over = land.hold;
       x.fillStyle = m.board; x.strokeStyle = over ? '#fff' : m.accent; x.lineWidth = over ? 3 : 1.5;
       x.beginPath(); x.roundRect(s.x, s.y, s.w, s.h, 14); x.fill(); x.stroke();
       if (!p || drag?.slot === 3) {
@@ -169,11 +171,18 @@ function findTarget() {
   let win = null, d = 0.95; // snap to the nearest legal spot within about a cell
   for (let y = Math.floor(fy0) - 1; y <= fy0 + 1.5; y++) for (let c = Math.floor(fx0) - 1; c <= fx0 + 1.5; c++) {
     const q = Math.hypot(c - fx0, y - fy0);
-    if (q < d && canPlace(game.board, s, c, y)) { d = q; win = { x: c, y }; }
+    if (q < d && canPlace(game.board, s, c, y)) { d = q; win = { x: c, y, off: q }; }
   }
   return win;
 }
 const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+/** Where the held piece would land: the hold slot, a board spot, or nowhere. */
+function landing() {
+  if (!drag?.moved) return {};
+  const spot = findTarget(), hold = game.useShelf && drag.slot < 3 && !game.shelf && inside(slotBox(3), drag.px, drag.py);
+  // The bottom row and the hold slot overlap under a finger; a close board match wins.
+  return hold && !(spot && spot.off < 0.5) ? { hold: true } : { spot };
+}
 canvas.addEventListener('pointerdown', (e) => {
   if (drag || game.over || home.inert === false || (e.button ?? 0) > 0) return;
   const [px, py] = pos(e);
@@ -191,12 +200,11 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   if (drag?.id !== e.pointerId) return;
   [drag.px, drag.py] = pos(e);
-  const d = drag, target = d.moved ? findTarget() : null;
-  const onShelf = game.useShelf && d.moved && d.slot < 3 && inside(slotBox(3), d.px, d.py);
+  const d = drag, { hold, spot } = landing();
   drag = null;
-  if (onShelf && !game.shelf) {
+  if (hold) {
     game = shelve(game, d.slot); audio.play('shelf'); buzz(10); after();
-  } else if (target) place(d.slot, target);
+  } else if (spot) place(d.slot, spot);
   else if (d.moved) audio.play('back');
   kick();
 });
@@ -257,23 +265,27 @@ function paint() {
 const home = $('home'), mark = $('mark');
 let markStart = 0;
 function drawHome(now) {
-  const dpr = Math.min(3, devicePixelRatio || 1), px = Math.round(mark.clientWidth * dpr), c = Math.floor(px / 6), o = Math.round((px - c * 5) / 2);
-  if (!px) return;
-  if (mark.width !== px) mark.width = mark.height = px;
-  const m = mark.getContext('2d'); m.clearRect(0, 0, px, px);
-  const t = calm.matches ? 1e4 : now - markStart;
-  drawMark(m, o, o, c, game.material, (i) => { // pieces drop in from the bottom up
-    const k = Math.max(0, Math.min(1, (t - (5 - i) * 90) / 420));
-    return [0, -(1 - popIn(k)) * 1.6, Math.min(1, k * 3)];
-  });
-  if (t < 1100 && !home.inert) requestAnimationFrame(drawHome);
+  if (home.inert || document.hidden) return;
+  const px = Math.round(mark.clientWidth * Math.min(3, devicePixelRatio || 1));
+  if (px) {
+    if (mark.width !== px) mark.width = mark.height = px;
+    const m = mark.getContext('2d'), t = calm.matches ? 1e4 : now - markStart;
+    m.clearRect(0, 0, px, px);
+    drawMark(m, px * 0.02, 0, px * 0.94, {
+      mat: game.material, enter: (i) => popIn(Math.min(1, (t - i * 90) / 420)),
+      lift: calm.matches ? 1 : 0.9 + 0.1 * Math.cos(t / 520),
+    });
+  }
+  if (!calm.matches) { cancelAnimationFrame(homeRaf); homeRaf = requestAnimationFrame(drawHome); }
 }
+let homeRaf = 0;
 const inProgress = () => !game.over && game.score > 0;
 let reload = false;
+function homeButtons() { $('playBtn').textContent = inProgress() ? 'Continue' : 'Play'; $('newBtn').hidden = !inProgress(); }
 function goHome() {
   if (reload) return location.reload();
   $('game').inert = true; home.inert = false; drag = null;
-  $('playBtn').textContent = inProgress() ? 'Continue' : 'Play'; $('newBtn').hidden = !inProgress();
+  homeButtons();
   markStart = performance.now(); requestAnimationFrame(drawHome);
 }
 function goPlay() {
@@ -291,15 +303,15 @@ document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.c
 document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d && d.id !== 'over') d.close(); }));
 function showOver() {
   if (!game.over || !home.inert) return;
-  const record = game.score > bestAtStart && game.score > 0;
+  const record = game.score > (game.toBeat ?? 0) && game.score > 0;
   $('overTitle').textContent = record ? 'New best!' : 'Game over';
   $('overScore').textContent = game.score.toLocaleString('en');
   $('overInfo').textContent = record ? '' : `Best ${best.toLocaleString('en')}`;
   open('over');
 }
 function restart() {
-  game = newGame(Math.random, settings.shelf); shown = 0; fx = []; landed = shake = null; dealt = calm.matches ? -1e4 : performance.now();
-  bestAtStart = best; audio.setKey(0); after(); kick();
+  game = fresh(); shown = 0; fx = []; landed = shake = null; dealt = calm.matches ? -1e4 : performance.now();
+  audio.setKey(0); after(); kick();
 }
 $('again').onclick = () => { $('over').close(); restart(); };
 $('overHome').onclick = () => { $('over').close(); goHome(); };
@@ -325,26 +337,27 @@ $('shelf').onchange = () => {
   settings.shelf = $('shelf').checked; applySettings();
   game = { ...game, useShelf: settings.shelf }; game.over = isOver(game);
   if (game.over) $('settings').close();
-  after(); kick();
+  after(); homeButtons(); kick();
 };
 $('hapticsRow').hidden = !navigator.vibrate;
 
 /* ---------- lifecycle ---------- */
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-let prompt;
+let prompt, worker;
+addEventListener('gesturestart', (e) => e.preventDefault()); // no pinch zoom on iPhone
 $('install').hidden = !ios || standalone;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; $('install').hidden = false; });
 $('install').onclick = () => { if (prompt) { prompt.prompt(); prompt = null; $('install').hidden = true; } else open('installHelp'); };
 for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { audio.pause(); drag = null; } else { audio.unlock(); kick(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { audio.pause(); drag = null; } else { audio.unlock(); kick(); drawHome(performance.now()); worker?.update().catch(() => {}); } });
 new ResizeObserver(layout).observe(canvas);
 audio.setKey(game.material); applySettings(false); paint(); layout();
 document.fonts?.ready.then(kick);
 goHome();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const updating = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js').then((w) => { worker = w; }).catch(() => {});
   // A new version waits until the player is on the home screen, never mid-game.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!updating) return;

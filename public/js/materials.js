@@ -110,18 +110,33 @@ export function sprite(mat, color, size, mask = 0) {
   return c;
 }
 
-// The brand mark: six different pieces packed into one square.
-const MARK = ['AABBB', 'ACCCB', 'ADCEE', 'DDDEE', 'FFFFE'];
-const MARK_COLOR = { A: 5, B: 2, C: 1, D: 4, E: 6, F: 3 };
-/** offset(letter index) returns [dx, dy, alpha] in blocks, so the home screen can assemble it. */
-export function drawMark(x, left, top, cell, mat = 0, offset = () => [0, 0, 1]) {
-  const at = (i, j) => MARK[j]?.[i];
-  MARK.forEach((row, j) => [...row].forEach((k, i) => {
-    const m = (at(i, j - 1) === k && 1) | (at(i + 1, j) === k && 2) | (at(i, j + 1) === k && 4) | (at(i - 1, j) === k && 8);
-    const [dx, dy, a] = offset(k.charCodeAt(0) - 65);
-    if (a <= 0) return;
-    x.globalAlpha = a;
-    x.drawImage(sprite(mat, MARK_COLOR[k], cell, m), Math.round(left + (i + dx) * cell), Math.round(top + (j + dy) * cell));
-    x.globalAlpha = 1;
+// The brand mark: a 4x4 set with its last piece on the way in.
+const MARK = ['AACC', 'ABBC', 'DBEC', 'DDEE'];
+const MARK_COLOR = { A: 5, B: 3, C: 1, D: 4, E: 6 };
+/** Fits a square of the given size. Pieces fade in by enter(index); lift is how far the last one hovers. */
+export function drawMark(x, left, top, size, { mat = 0, enter = () => 1, lift = 1 } = {}) {
+  const c = Math.floor(size / 4.95), pad = c * 0.17, ox = Math.round(left + pad), oy = Math.round(top + size - pad - c * 4);
+  const at = (i, j) => MARK[j]?.[i], m = MATS[mat];
+  x.fillStyle = m.board; x.beginPath(); x.roundRect(ox - pad, oy - pad, c * 4 + pad * 2, c * 4 + pad * 2, c * 0.38); x.fill();
+  const piece = (k, dx, dy) => MARK.forEach((row, j) => [...row].forEach((v, i) => {
+    if (v !== k) return;
+    const mask = (at(i, j - 1) === k && 1) | (at(i + 1, j) === k && 2) | (at(i, j + 1) === k && 4) | (at(i - 1, j) === k && 8);
+    x.drawImage(sprite(mat, MARK_COLOR[k], c, mask), dx + i * c, dy + j * c);
   }));
+  x.fillStyle = m.cell; // the empty spot waiting for it
+  MARK.forEach((row, j) => [...row].forEach((v, i) => { if (v === 'C') { x.beginPath(); x.roundRect(ox + i * c + c * 0.04, oy + j * c + c * 0.04, c * 0.92, c * 0.92, c * 0.16); x.fill(); } }));
+  ['D', 'E', 'B', 'A'].forEach((k, i) => {
+    const e = enter(i);
+    if (e > 0) { x.globalAlpha = Math.min(1, e * 3); piece(k, ox, Math.round(oy - (1 - e) * c * 1.4)); x.globalAlpha = 1; }
+  });
+  const e = enter(4);
+  if (e <= 0) return;
+  // Rendered flat first, so the tilted piece and its shadow stay in one part.
+  const t = document.createElement('canvas'); t.width = t.height = c * 4;
+  const main = x; x = t.getContext('2d'); piece('C', 0, 0); x = main;
+  x.save(); x.globalAlpha = Math.min(1, e * 3);
+  x.translate(ox + c * (3 + 0.42 * lift), oy + c * (1.5 - 0.52 * lift - (1 - e) * 1.4));
+  x.rotate(0.17 * lift); x.scale(1 + 0.09 * lift, 1 + 0.09 * lift);
+  x.shadowColor = 'rgba(8,3,26,.6)'; x.shadowBlur = c * 0.35 * lift; x.shadowOffsetX = -c * 0.16 * lift; x.shadowOffsetY = c * 0.3 * lift;
+  x.drawImage(t, -c * 3, -c * 1.5); x.restore();
 }

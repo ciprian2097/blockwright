@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave, linkMask } from '../public/js/core.js';
+import { N, SHAPES, MATERIALS, canPlace, drop, deal, newGame, play, shelve, isOver, solvable, validSave, linkMask, pack, put } from '../public/js/core.js';
 
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const idx = (w, h) => SHAPES.findIndex((s) => s.w === w && s.h === h && s.cells.length === w * h);
@@ -71,7 +71,7 @@ test('every dealt set can be placed', () => {
   for (let k = 0; k < 60; k++) {
     const b = Array.from({ length: 64 }, () => (rng() < 0.5 ? 1 : 0));
     for (let i = 0; i < N; i++) { b[i * N + i] = 0; b[i * N + ((i + 3) % N)] = 0; }
-    assert.ok(solvable(b, deal(b, rng).map((q) => SHAPES[q.shape]), { n: 1e5 }));
+    assert.ok(solvable(pack(b), deal(b, rng).map((q) => q.shape), { n: 1e6 }));
   }
 });
 
@@ -106,4 +106,17 @@ test('blocks of one piece stay joined until a line cuts them', () => {
   assert.equal(g.links[0], 0);
   assert.equal(g.links[N], 2);
   assert.equal(g.links[N + 1], 8);
+});
+
+test('the fast board agrees with the real rules', () => {
+  const rng = seeded(9);
+  for (let k = 0; k < 3000; k++) {
+    const b = Array.from({ length: 64 }, () => (rng() < 0.85 ? 1 : 0));
+    const s = SHAPES[k % SHAPES.length], x = Math.floor(rng() * (N - s.w + 1)), y = Math.floor(rng() * (N - s.h + 1));
+    for (const [cx, cy] of s.cells) b[(y + cy) * N + x + cx] = 0;
+    const piece = Array(64).fill(0);
+    for (const [cx, cy] of s.cells) piece[(y + cy) * N + x + cx] = 1;
+    const [lo, hi] = pack(piece);
+    assert.deepEqual(put(pack(b), { lo, hi }), pack(drop(b, s, x, y).board));
+  }
 });

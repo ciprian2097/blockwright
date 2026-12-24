@@ -52,42 +52,45 @@ export function drop(b, s, x, y, color = 1) {
   return { board, full, rows, cols, cleared, lines: rows.length + cols.length };
 }
 
-const count = (b) => b.reduce((a, v) => a + (v ? 1 : 0), 0);
-function* moves(b, s) {
-  for (let y = 0; y <= N - s.h; y++) for (let x = 0; x <= N - s.w; x++) if (canPlace(b, s, x, y)) yield drop(b, s, x, y).board;
+/* ---------- fast search: the board as two 32-bit halves ---------- */
+const PLACES = SHAPES.map((s) => {
+  const all = [];
+  for (let y = 0; y <= N - s.h; y++) for (let x = 0; x <= N - s.w; x++) {
+    let lo = 0, hi = 0;
+    for (const [cx, cy] of s.cells) {
+      const i = (y + cy) * N + x + cx;
+      if (i < 32) lo |= 1 << i; else hi |= 1 << (i - 32);
+    }
+    all.push({ lo, hi, x, y });
+  }
+  return all;
+});
+const ROWS = [0, 1, 2, 3].map((r) => (0xff << (8 * r)) | 0);
+const COLS = Array.from({ length: N }, (_, c) => (0x01010101 << c) | 0);
+export const pack = (b) => b.reduce((p, v, i) => { if (v) p[i >> 5] |= 1 << (i & 31); return p; }, [0, 0]);
+/** Places a piece and clears full lines. */
+export function put([lo, hi], p) {
+  lo |= p.lo; hi |= p.hi;
+  let a = 0, b = 0;
+  for (const m of ROWS) { if ((lo & m) === m) a |= m; if ((hi & m) === m) b |= m; }
+  for (const m of COLS) if ((lo & m) === m && (hi & m) === m) { a |= m; b |= m; }
+  return [lo & ~a, hi & ~b];
 }
+const open = (b, i) => PLACES[i].filter((p) => !(p.lo & b[0]) && !(p.hi & b[1]));
+const bits = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+const count = (b) => bits(b[0]) + bits(b[1]);
 
-/** Can all shapes be placed in some order? The search is capped, so a "no" may be a "too hard to find". */
-export function solvable(b, shapes, budget = { n: 3000 }) {
-  if (!shapes.length) return true;
-  for (let i = 0; i < shapes.length; i++) {
-    const rest = shapes.filter((_, j) => j !== i);
-    for (const next of moves(b, shapes[i])) {
+/** Can all shapes (indexes) be placed in some order? The search is capped, so a "no" may be a "too hard to find". */
+export function solvable(b, set, budget = { n: 6000 }) {
+  if (!set.length) return true;
+  for (let i = 0; i < set.length; i++) {
+    const rest = set.filter((_, j) => j !== i);
+    for (const p of open(b, set[i])) {
       if (budget.n-- <= 0) return false;
-      if (solvable(next, rest, budget)) return true;
+      if (solvable(put(b, p), rest, budget)) return true;
     }
   }
   return false;
-}
-
-/** Tidiest ending a careful player could reach with these shapes (small beam search), with its steps. */
-export function tidiest(b, shapes, width = 6) {
-  let beam = [{ b, rest: shapes.map((_, i) => i), c: Infinity, steps: [] }];
-  for (let k = 0; k < shapes.length; k++) {
-    const next = [];
-    for (const st of beam) for (const i of st.rest) {
-      const s = shapes[i];
-      for (let y = 0; y <= N - s.h; y++) for (let x = 0; x <= N - s.w; x++) {
-        if (!canPlace(st.b, s, x, y)) continue;
-        const nb = drop(st.b, s, x, y).board;
-        next.push({ b: nb, rest: st.rest.filter((j) => j !== i), c: count(nb), steps: [...st.steps, { i, x, y }] });
-      }
-    }
-    if (!next.length) return { c: Infinity, steps: [] };
-    beam = next.sort((p, q) => p.c - q.c).slice(0, width);
-    if (!beam[0].c) return beam[0]; // swept early; the rest go on a bare board
-  }
-  return beam[0];
 }
 
 const SWEEP_MAX = 44;
@@ -105,14 +108,14 @@ export const goodSet = (t) => new Set(t).size === 3 && t.filter((i) => size(i) <
 
 /** Three pieces (one small at most) that sweep the board or clear as many blocks as possible. */
 export function sweepSet(board, rng = Math.random, small = false) {
-  let beam = [{ b: board, set: [], placed: 0 }];
+  let beam = [{ b: pack(board), set: [], placed: 0 }];
   for (let k = 0; k < 3; k++) {
     const next = [];
     let done = null;
     for (const st of beam) SHAPES.forEach((s, i) => {
       if (st.set.includes(i) || (s.cells.length < 3) !== (small && k === 2)) return;
-      for (const b of moves(st.b, s)) {
-        const left = count(b), placed = st.placed + s.cells.length, n = { b, set: [...st.set, i], placed };
+      for (const p of open(st.b, i)) {
+        const b = put(st.b, p), left = count(b), placed = st.placed + s.cells.length, n = { b, set: [...st.set, i], placed };
         // Judge by blocks cleared, not blocks left: that would always favour tiny pieces.
         n.c = left - placed + rng() * 3;
         if (!left && (!done || n.c < done.c)) done = n;
@@ -133,23 +136,24 @@ export function sweepSet(board, rng = Math.random, small = false) {
 }
 
 export function deal(board, rng = Math.random, score = 0) {
-  const small = rng() < SMALL_CHANCE;
+  const packed = pack(board), small = rng() < SMALL_CHANCE;
   const trio = () => {
     for (let i = 0; i < 40; i++) {
       const t = [draw(rng, (k) => (size(k) < 3) === small), draw(rng, (k) => size(k) > 2), draw(rng, (k) => size(k) > 2)]
         .map((v) => [rng(), v]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
-      if (goodSet(t) && solvable(board, t.map((k) => SHAPES[k]))) return t;
+      if (goodSet(t) && solvable(packed, t)) return t;
     }
     // Crowded board: build a set piece by piece from whatever still fits.
     const t = [];
-    for (let b = board; t.length < 3;) {
-      const big = draw(rng, (i) => fits(b, SHAPES[i]) && (size(i) > 2 || !SHAPES.some((s) => s.cells.length > 2 && fits(b, s))));
-      t.push(big);
-      b = [...moves(b, SHAPES[big])].sort((p, q) => count(p) - count(q))[0];
+    for (let b = packed; t.length < 3;) {
+      const roomy = SHAPES.some((q, i) => q.cells.length > 2 && open(b, i).length);
+      const next = draw(rng, (i) => open(b, i).length && (!roomy || size(i) > 2));
+      t.push(next);
+      b = open(b, next).map((p) => put(b, p)).sort((p, q) => count(p) - count(q))[0];
     }
     return t;
   };
-  const filled = count(board);
+  const filled = count(packed);
   const best = (filled > 0 && filled <= SWEEP_MAX && rng() < sweepChance(score) && sweepSet(board, rng, small)) || trio();
   const first = Math.floor(rng() * COLORS), hop = 1 + Math.floor(rng() * 2);
   return best.map((shape, i) => ({ shape, color: 1 + ((first + i * hop) % COLORS) })); // three different colours
@@ -222,4 +226,19 @@ export function validSave(g) {
     Array.isArray(g.tray) && g.tray.length === 3 && g.tray.every(piece) && piece(g.shelf) &&
     [g.score, g.glow, g.quiet, g.benches].every((v) => Number.isInteger(v) && v >= 0) &&
     g.material >= 0 && g.material < MATERIALS;
+}
+
+/** Order and spots that sweep the board with these shapes, if there is one. For tools/simulate.js. */
+export function findSweep(board, set) {
+  let beam = [{ b: pack(board), rest: set.map((_, i) => i), steps: [] }];
+  while (beam.length && beam[0].rest.length) {
+    const next = [];
+    for (const st of beam) for (const i of st.rest) for (const p of open(st.b, set[i])) {
+      const b = put(st.b, p), n = { b, rest: st.rest.filter((j) => j !== i), steps: [...st.steps, { i, x: p.x, y: p.y }], c: count(b) };
+      if (!n.c) return n.steps;
+      next.push(n);
+    }
+    beam = next.sort((p, q) => p.c - q.c).slice(0, 12);
+  }
+  return null;
 }
