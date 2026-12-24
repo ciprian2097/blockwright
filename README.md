@@ -3,10 +3,10 @@
 A private, ad-free block puzzle that installs on a phone (PWA) and works offline.
 Plain HTML, CSS and JavaScript: no build step, no server, no accounts. Scores stay on the device.
 
-- Fit pieces on the 8×8 bench; full rows and columns clear.
-- Consecutive clears build a streak that multiplies points.
-- Optional shelf (Settings, off by default) holds one piece for later.
-- Clearing the whole bench moves on to the next of seven materials.
+- Fit pieces on the 8×8 board; full rows and columns clear.
+- Consecutive clears build a combo that multiplies points.
+- Optional hold slot (Settings, off by default) holds one piece for later.
+- Clearing the whole board moves on to the next of seven materials.
 
 ## Run
 

@@ -89,13 +89,13 @@ function night(x, s, c, r) {
 }
 
 export const MATS = [
-  { name: 'Stained glass', draw: glass, bg: ['#17a08c', '#0a5a5c'], bench: '#073b40', cell: '#0e4d52', accent: '#ffd34d', colors: ['#ff3b4e', '#ff9d1c', '#4ed444', '#2f9bff', '#b04dff', '#ff5fb2'] },
-  { name: 'Glazed tile', draw: tile, bg: ['#f0785a', '#b03a4c'], bench: '#5c1b32', cell: '#74263e', accent: '#ffe27a', colors: ['#e23b2e', '#f29a1f', '#0fa37f', '#2160d6', '#8a35b0', '#1ba7d9'] },
-  { name: 'Marquetry', draw: wood, bg: ['#8fb23c', '#3f7038'], bench: '#24421f', cell: '#31552a', accent: '#ffe48a', colors: ['#c94a26', '#f0ab45', '#a5c23c', '#8a4a28', '#ec7f3c', '#f6dca0'] },
-  { name: 'Folded paper', draw: paper, bg: ['#f277a0', '#a83a86'], bench: '#571a50', cell: '#702a66', accent: '#fff08a', colors: ['#ff5a45', '#ffc21f', '#3ecf7c', '#3a96ff', '#b562ff', '#ff86b0'] },
-  { name: 'Knitted wool', draw: wool, bg: ['#f2a63a', '#c2602c'], bench: '#5c2a18', cell: '#743a22', accent: '#fff3b0', colors: ['#f0443e', '#ffc02e', '#5fc24a', '#3f8fe0', '#b45ad0', '#fff0d2'] },
-  { name: 'Hammered metal', draw: metal, bg: ['#a05fd0', '#56308f'], bench: '#2c1750', cell: '#3d2368', accent: '#ffc46b', colors: ['#f2743a', '#ffc933', '#35c99a', '#5aa2f0', '#ea6bb8', '#e2e8f2'] },
-  { name: 'Night sky', draw: night, bg: ['#5a3fb0', '#251653'], bench: '#140b33', cell: '#21154a', accent: '#8dfff2', colors: ['#ff6f6a', '#ffd84d', '#6cf07f', '#58b0ff', '#d28aff', '#4ff0e6'] },
+  { name: 'Glass', draw: glass, bg: ['#17a08c', '#0a5a5c'], bench: '#073b40', cell: '#0e4d52', accent: '#ffd34d', colors: ['#ff3b4e', '#ff9d1c', '#4ed444', '#2f9bff', '#b04dff', '#ff5fb2'] },
+  { name: 'Ceramic', draw: tile, bg: ['#f0785a', '#b03a4c'], bench: '#5c1b32', cell: '#74263e', accent: '#ffe27a', colors: ['#e23b2e', '#f29a1f', '#0fa37f', '#2160d6', '#8a35b0', '#1ba7d9'] },
+  { name: 'Wood', draw: wood, bg: ['#8fb23c', '#3f7038'], bench: '#24421f', cell: '#31552a', accent: '#ffe48a', colors: ['#c94a26', '#f0ab45', '#a5c23c', '#8a4a28', '#ec7f3c', '#f6dca0'] },
+  { name: 'Paper', draw: paper, bg: ['#f277a0', '#a83a86'], bench: '#571a50', cell: '#702a66', accent: '#fff08a', colors: ['#ff5a45', '#ffc21f', '#3ecf7c', '#3a96ff', '#b562ff', '#ff86b0'] },
+  { name: 'Knit', draw: wool, bg: ['#f2a63a', '#c2602c'], bench: '#5c2a18', cell: '#743a22', accent: '#fff3b0', colors: ['#f0443e', '#ffc02e', '#5fc24a', '#3f8fe0', '#b45ad0', '#fff0d2'] },
+  { name: 'Metal', draw: metal, bg: ['#a05fd0', '#56308f'], bench: '#2c1750', cell: '#3d2368', accent: '#ffc46b', colors: ['#f2743a', '#ffc933', '#35c99a', '#5aa2f0', '#ea6bb8', '#e2e8f2'] },
+  { name: 'Space', draw: night, bg: ['#5a3fb0', '#251653'], bench: '#140b33', cell: '#21154a', accent: '#8dfff2', colors: ['#ff6f6a', '#ffd84d', '#6cf07f', '#58b0ff', '#d28aff', '#4ff0e6'] },
 ];
 
 const cache = new Map();

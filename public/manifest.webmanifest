@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Blockwright",
   "short_name": "Blockwright",
-  "description": "Fit the blocks, clear the bench, change the material.",
+  "description": "Drop blocks, clear lines, build combos.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

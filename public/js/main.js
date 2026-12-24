@@ -50,11 +50,11 @@ function drawScore(m) {
   x.fillText(Math.round(shown).toLocaleString('en'), cx, L.by - 14 - L.head * 0.62, L.B);
   if (game.glow > 1) {
     x.fillStyle = '#fff'; x.font = `700 ${Math.max(14, L.head * 0.22)}px ${FONT}`;
-    x.fillText(`Streak ×${game.glow}`, cx, L.by - 14 - L.head * 0.14);
+    x.fillText(`Combo ×${game.glow}`, cx, L.by - 14 - L.head * 0.14);
   }
 }
 const popIn = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2); // overshoots a little
-const PRAISE = ['Neat fit!', 'Handmade!', 'True craft!', 'Masterwork!'];
+const PRAISE = ['Nice!', 'Clean!', 'On fire!', 'Unreal!'];
 const FONT = '"Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif';
 
 function draw(now) {
@@ -88,7 +88,7 @@ function draw(now) {
       x.beginPath(); x.roundRect(s.x, s.y, s.w, s.h, 8); x.fill(); x.stroke();
       if (!p || drag?.slot === 3) {
         x.fillStyle = m.accent; x.font = `600 ${Math.max(12, s.w * 0.17)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-        x.fillText('Shelf', s.x + s.w / 2, s.y + s.h / 2);
+        x.fillText('Hold', s.x + s.w / 2, s.y + s.h / 2);
       }
     }
     if (!p || drag?.slot === i) continue;
@@ -121,9 +121,12 @@ function drawFx(now) {
       else x.fillRect(L.bx + mid - th / 2, L.by + (L.B - len) / 2, th, len);
     } else if (f.type === 'text') {
       x.globalAlpha = Math.min(1, (1 - k) * 2.5); x.font = `800 ${f.size * (calm.matches ? 1 : Math.max(0.1, popIn(k * 5)))}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.lineWidth = f.size * 0.2; x.lineJoin = 'round'; x.strokeStyle = 'rgba(0,0,0,.65)';
-      const y = f.y - (calm.matches ? 0 : 34 * k);
-      x.strokeText(f.text, f.x, y, L.W - 20); x.fillStyle = f.color; x.fillText(f.text, f.x, y, L.W - 20);
+      x.lineWidth = f.size * 0.22; x.lineJoin = 'round'; x.strokeStyle = MATS[game.material].bench;
+      x.save(); x.translate(f.x, f.y - (calm.matches ? 0 : 26 * k * k)); x.rotate(f.tilt || 0);
+      x.strokeText(f.text, 0, f.size * 0.07, L.W - 30); x.strokeText(f.text, 0, 0, L.W - 30);
+      const g = x.createLinearGradient(0, -f.size * 0.4, 0, f.size * 0.4);
+      g.addColorStop(0.2, '#fff'); g.addColorStop(1, f.color);
+      x.fillStyle = g; x.fillText(f.text, 0, 0, L.W - 30); x.restore();
     } else if (f.type === 'wave') {
       x.save(); x.beginPath(); x.rect(L.bx, L.by, L.B, L.B); x.clip();
       for (let i = 0; i < N * N; i++) {
@@ -216,14 +219,13 @@ function place(slot, { x: tx, y: ty }) {
     }
     const tx2 = Math.max(80, Math.min(L.W - 80, mx));
     if (!r.swept) fx.push({ type: 'text', text: `+${r.gained}`, x: tx2, y: my, size: 30, color: '#fff', t0: now + 60, dur: 1000 });
-    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: PRAISE[Math.min(3, r.lines - 2)], x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: 40, color: MATS[mat].accent, t0: now + 120, dur: 1200 });
-    if (game.glow > 1 && !r.swept) fx.push({ type: 'text', text: `Streak ×${game.glow}`, x: tx2, y: my + 30, size: 19, color: MATS[mat].accent, t0: now + 160, dur: 1000 });
+    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: PRAISE[Math.min(3, r.lines - 2)], x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: 58, tilt: -0.07, color: MATS[mat].accent, t0: now + 120, dur: 1100 });
   }
   if (r.swept) {
     audio.setKey(game.material); audio.play('sweep'); buzz([30, 40, 30, 40, 60]);
     if (!calm.matches) fx.push({ type: 'wave', mat: game.material, t0: now + 300, dur: 1100 });
-    fx.push({ type: 'text', text: 'Bench cleared!', x: L.W / 2, y: L.by + L.B * 0.42, size: 32, color: '#fff', t0: now + 450, dur: 1900 });
-    fx.push({ type: 'text', text: `+${r.gained} · ${MATS[game.material].name}`, x: L.W / 2, y: L.by + L.B * 0.42 + 38, size: 22, color: MATS[game.material].accent, t0: now + 600, dur: 1900 });
+    fx.push({ type: 'text', text: 'Perfect!', x: L.W / 2, y: L.by + L.B * 0.42, size: 66, tilt: -0.07, color: MATS[game.material].accent, t0: now + 450, dur: 1900 });
+    fx.push({ type: 'text', text: `+${r.gained}`, x: L.W / 2, y: L.by + L.B * 0.42 + 60, size: 34, color: '#fff', t0: now + 600, dur: 1900 });
   }
   after();
 }
@@ -237,7 +239,7 @@ function paint() {
   const m = MATS[game.material], st = document.documentElement.style;
   st.setProperty('--bg1', m.bg[0]); st.setProperty('--bg2', m.bg[1]); st.setProperty('--accent', m.accent); st.setProperty('--panel', m.bench);
   document.querySelector('meta[name=theme-color]').content = m.bg[0];
-  $('best').textContent = best.toLocaleString('en'); $('material').textContent = m.name;
+  $('best').textContent = best.toLocaleString('en');
   canvas.setAttribute('aria-label', `Game board. Score ${game.score}.`);
 }
 
@@ -246,9 +248,9 @@ const open = (id) => { if (!$(id).open) $(id).showModal(); };
 function showOver() {
   if (!game.over) return;
   const record = game.score > bestAtStart && game.score > 0;
-  $('overTitle').textContent = record ? 'New best score' : 'No room left';
+  $('overTitle').textContent = record ? 'New best!' : 'Game over';
   $('overScore').textContent = game.score.toLocaleString('en');
-  $('overInfo').textContent = `Best ${best.toLocaleString('en')} · Benches cleared ${game.benches}`;
+  $('overInfo').textContent = `Best ${best.toLocaleString('en')}`;
   open('over');
 }
 function restart() {
@@ -261,9 +263,9 @@ $('done').onclick = () => $('settings').close();
 $('helpBtn').onclick = () => { $('settings').close(); open('help'); };
 $('start').onclick = () => { $('help').close(); store.set('seen', true); };
 let armed = false;
-const resetConfirm = () => { armed = false; $('restart').textContent = 'Start a new game'; };
+const resetConfirm = () => { armed = false; $('restart').textContent = 'Restart'; };
 $('restart').onclick = () => {
-  if (!armed && game.score) { armed = true; $('restart').textContent = 'Tap again to discard this game'; return; }
+  if (!armed && game.score) { armed = true; $('restart').textContent = 'Tap again to restart'; return; }
   $('settings').close(); restart();
 };
 function applySettings(save = true) {
