@@ -1,3 +1,4 @@
+import { cheerleader } from './praise.js';
 import { N, SHAPES, canPlace, drop, isOver, newGame, play as move, shelve, validSave } from './core.js';
 import { MATS, sprite, drawMark, warm } from './materials.js';
 import * as audio from './audio.js';
@@ -63,17 +64,7 @@ function drawScore(m) {
   }
 }
 const popIn = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2); // overshoots a little
-// Words by size of the clear. Each list is shuffled and used up before any word returns.
-const PRAISE = { 3: ['Great', 'Awesome', 'Excellent', 'Amazing'], 4: ['Excellent', 'Amazing', 'Incredible'], 5: ['Incredible', 'Unbelievable'] };
-const VOICE_REST = { 3: 5, 4: 3, 5: 1 }; // moves of silence needed before the voice speaks again
-const bags = {};
-let lastWord = '', quietMoves = 99;
-function praise(lines) {
-  const tier = Math.min(5, lines);
-  if (!bags[tier]?.length) bags[tier] = PRAISE[tier].map((w) => [Math.random(), w]).sort((a, b) => a[0] - b[0]).map((w) => w[1]);
-  if (bags[tier][0] === lastWord && bags[tier].length > 1) bags[tier].push(bags[tier].shift());
-  return (lastWord = bags[tier].shift());
-}
+const cheer = cheerleader();
 const FONT = 'Fredoka, ui-rounded, system-ui, sans-serif';
 
 function draw(now) {
@@ -237,9 +228,8 @@ function place(slot, { x: tx, y: ty }) {
     r.cols.forEach((i) => fx.push({ type: 'beam', row: false, i, color: '#fff', t0: now, dur: 380 }));
   }
   if (game.tray.every(Boolean)) dealt = calm.matches ? -1e4 : now + 120;
-  quietMoves++;
-  const word = r.swept ? 'Perfect' : r.lines >= 3 ? praise(r.lines) : r.lines === 2 ? 'Nice' : '';
-  if ((r.lines >= 3 || r.swept) && quietMoves > VOICE_REST[r.swept ? 4 : Math.min(5, r.lines)] && audio.say(word)) quietMoves = 0;
+  const word = cheer({ lines: r.lines, swept: r.swept, streak: game.streak });
+  if (word) audio.say(word);
   if (r.lines) {
     audio.play('clear', game.glow); buzz([15, 30, 25]);
     for (const i of r.cleared) {
@@ -250,7 +240,7 @@ function place(slot, { x: tx, y: ty }) {
     }
     const tx2 = Math.max(80, Math.min(L.W - 80, mx));
     if (!r.swept) fx.push({ type: 'text', text: `+${r.gained}`, x: tx2, y: my, size: 30, color: '#fff', t0: now + 60, dur: 1000 });
-    if (r.lines > 1 && !r.swept) fx.push({ type: 'text', text: `${word}!`, x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: Math.min(58, (L.W - 40) / ((word.length + 1) * 0.56)), tilt: -0.07, color: MATS[mat].accent, t0: now + 120, dur: 1100 });
+    if (word && !r.swept) fx.push({ type: 'text', text: `${word}!`, x: L.W / 2, y: L.by + L.B * (my < L.by + L.B / 2 ? 0.72 : 0.22), size: Math.min(58, (L.W - 40) / ((word.length + 1) * 0.56)), tilt: -0.07, color: MATS[mat].accent, t0: now + 120, dur: 1100 });
   }
   if (r.swept) {
     setTimeout(() => warm((game.material + 1) % MATS.length), 2500);

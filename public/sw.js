@@ -1,8 +1,8 @@
 // Change VERSION with every release: phones then download the new files.
-const VERSION = 'blockwright-14';
+const VERSION = 'blockwright-15';
 const VOICES = ['great', 'awesome', 'excellent', 'amazing', 'incredible', 'unbelievable', 'perfect'];
 const FILES = ['./', './style.css', './fonts/fredoka.woff2',
-  ...VOICES.map((w) => `./voice/${w}.mp3`), './manifest.webmanifest', './js/main.js', './js/core.js', './js/materials.js', './js/audio.js',
+  ...VOICES.map((w) => `./voice/${w}.mp3`), './manifest.webmanifest', './js/main.js', './js/core.js', './js/praise.js', './js/materials.js', './js/audio.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

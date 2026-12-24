@@ -105,6 +105,9 @@ function snug(b, p) {
   for (let d = 0; d < 8; d += 2) n += bits(p.near[d] & b[0]) + bits(p.near[d + 1] & b[1]);
   return n / p.edges;
 }
+/** Extra worth of clearing several lines with one piece: 1 for two lines, 2 for three. Two crossing lines are 15 blocks. */
+const multi = (cleared) => (cleared < 15 ? 0 : cleared < 22 ? 1 : 2);
+
 /** The best use of a piece on its own: blocks it clears, and how snugly it can sit. */
 export function bestUse(b, i) {
   let clears = 0, fit = 0;
@@ -127,7 +130,7 @@ export function solvable(b, set, budget = { n: 6000 }) {
 }
 
 // How often a set is chosen to help. In every mode the set fits the board in at least one order.
-const HELP = { assisted: 1, easy: 0.55, normal: 0.22 };
+const HELP = { assisted: 1, easy: 0.68, normal: 0.22 };
 export const MODES = Object.keys(HELP);
 const SMALL_CHANCE = 0.42; // share of sets with one small piece (1 or 2 blocks)
 const size = (i) => SHAPES[i].cells.length;
@@ -168,10 +171,10 @@ export function sweepSet(board, rng = Math.random, small = false) {
   return beam[0].set;
 }
 
-/** Assisted: every piece should have an obvious home right now, and together they clear a lot. */
+/** Assisted, and Easy when it helps: every piece should have an obvious home right now, and together they clear a lot. */
 export function perfectSet(board, rng = Math.random) {
   const start = pack(board), use = SHAPES.map((_, i) => bestUse(start, i));
-  const worth = use.map((u) => (u.clears ? 11 + u.clears * 0.25 : 0) + (u.fit >= 0.8 ? 8 : 0) + u.fit * 6);
+  const worth = use.map((u) => (u.clears ? 11 + u.clears * 0.25 : 0) + multi(u.clears) * 14 + (u.fit >= 0.8 ? 8 : 0) + u.fit * 6);
   let beam = [{ b: start, set: [], placed: 0, tiny: 0, sum: 0 }];
   for (let k = 0; k < 3; k++) {
     const next = [];
@@ -182,7 +185,7 @@ export function perfectSet(board, rng = Math.random) {
       const placed = st.placed + n;
       let top = null, second = null; // only a piece's two best spots go on
       for (const p of open(st.b, i)) {
-        const b = put(st.b, p), left = count(b), sum = st.sum + taste + snug(st.b, p) * 5;
+        const b = put(st.b, p), left = count(b), sum = st.sum + taste + snug(st.b, p) * 5 + multi(count(st.b) + n - left) * 8;
         const v = sum + (placed - left) - rough(b) * 0.35 + (left ? 0 : 14);
         if (!top || v > top.v) { second = top; top = { b, sum, v }; } else if (!second || v > second.v) second = { b, sum, v };
       }
@@ -214,14 +217,14 @@ export function deal(board, rng = Math.random, mode = 'easy') {
     return t;
   };
   const filled = count(packed);
-  const best = (filled > 0 && rng() < HELP[mode] && (mode === 'assisted' ? perfectSet(board, rng) : sweepSet(board, rng, small))) || trio();
+  const best = (filled > 0 && rng() < HELP[mode] && (mode === 'normal' ? sweepSet(board, rng, small) : perfectSet(board, rng))) || trio();
   const first = Math.floor(rng() * COLORS), hop = 1 + Math.floor(rng() * 2);
   return best.map((shape, i) => ({ shape, color: 1 + ((first + i * hop) % COLORS) })); // three different colours
 }
 
 export function newGame(rng = Math.random, useShelf = false, mode = 'easy') {
   const board = Array(N * N).fill(0);
-  return { board, tray: deal(board, rng, mode), shelf: null, useShelf, mode, score: 0, glow: 0, quiet: 0, material: 0, benches: 0, over: false };
+  return { board, tray: deal(board, rng, mode), shelf: null, useShelf, mode, score: 0, glow: 0, quiet: 0, streak: 0, material: 0, benches: 0, over: false };
 }
 
 const settle = (g, rng) => {
@@ -248,8 +251,9 @@ export function play(g, slot, x, y, rng = Math.random) {
   if (r.lines) {
     n.glow = Math.min(MAX_GLOW, g.glow + r.lines);
     n.quiet = 0;
+    n.streak = (g.streak ?? 0) + 1; // clearing moves in this combo; older saves have none
     gained += 5 * r.lines * (r.lines + 1) * n.glow;
-  } else if (g.glow && ++n.quiet > GRACE) { n.glow = 0; n.quiet = 0; }
+  } else if (g.glow && ++n.quiet > GRACE) { n.glow = 0; n.quiet = 0; n.streak = 0; }
   const swept = r.lines > 0 && r.board.every((c) => !c);
   if (swept) { gained += 250; n.benches++; n.material = (g.material + 1) % MATERIALS; }
   n.score += gained;
@@ -270,7 +274,7 @@ export function validSave(g) {
     g.board.every((c) => Number.isInteger(c) && c >= 0 && c <= COLORS) &&
     Array.isArray(g.tray) && g.tray.length === 3 && g.tray.every(piece) && piece(g.shelf) &&
     [g.score, g.glow, g.quiet, g.benches].every((v) => Number.isInteger(v) && v >= 0) &&
-    g.material >= 0 && g.material < MATERIALS;
+    g.material >= 0 && g.material < MATERIALS && (g.streak === undefined || (Number.isInteger(g.streak) && g.streak >= 0));
 }
 
 /** Order and spots that sweep the board with these shapes, if there is one. For tools/simulate.js. */
