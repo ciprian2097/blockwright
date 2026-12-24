@@ -1,19 +1,35 @@
 // Everything is synthesised here: no audio files, so it works offline.
-let ctx, sfx, music, echo, timer, step = 0, at = 0, key = 0;
+// Music and effects share F major pentatonic, so effects are always in tune with the track.
+let ctx, sfx, music, duck, echo, noise, timer, step = 0, at = 0, key = 0, nextKey = 0;
 const level = { sfx: 0.8, music: 0.5 };
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+const PENTA = [0, 2, 4, 7, 9];
+const penta = (i, root = 65) => root + PENTA[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5);
+const musicGain = () => level.music ** 1.5 * 2.3;
+const sfxGain = () => level.sfx ** 1.5 * 1.15;
+
+function build(context) {
+  ctx = context;
+  const out = ctx.createDynamicsCompressor();
+  out.threshold.value = -10; out.ratio.value = 6; out.attack.value = 0.003; out.release.value = 0.15;
+  out.connect(ctx.destination);
+  sfx = ctx.createGain(); music = ctx.createGain(); duck = ctx.createGain();
+  sfx.connect(out); music.connect(duck); duck.connect(out);
+  echo = ctx.createDelay(1); echo.delayTime.value = STEP * 3;
+  const fb = ctx.createGain(), lp = ctx.createBiquadFilter();
+  fb.gain.value = 0.32; lp.frequency.value = 2400;
+  echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(music);
+  noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  sfx.gain.value = sfxGain(); music.gain.value = musicGain();
+}
 
 export function unlock() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC();
-    const out = ctx.createDynamicsCompressor(); out.connect(ctx.destination);
-    sfx = ctx.createGain(); music = ctx.createGain(); sfx.connect(out); music.connect(out);
-    echo = ctx.createDelay(1); echo.delayTime.value = 0.42;
-    const fb = ctx.createGain(); fb.gain.value = 0.35;
-    const lp = ctx.createBiquadFilter(); lp.frequency.value = 1800;
-    echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(music);
+    build(new AC());
     setLevels(level);
   }
   if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {});
@@ -21,65 +37,125 @@ export function unlock() {
 export function setLevels(l) {
   Object.assign(level, l);
   if (!ctx) return;
-  sfx.gain.setTargetAtTime(level.sfx ** 1.5, ctx.currentTime, 0.02);
-  music.gain.setTargetAtTime(level.music ** 1.5 * 0.55, ctx.currentTime, 0.08);
-  if (level.music > 0 && !timer) { at = ctx.currentTime + 0.1; timer = setInterval(schedule, 120); }
+  sfx.gain.setTargetAtTime(sfxGain(), ctx.currentTime, 0.02);
+  music.gain.setTargetAtTime(musicGain(), ctx.currentTime, 0.08);
+  if (level.music > 0 && !timer) { at = ctx.currentTime + 0.1; timer = setInterval(() => ctx.state === 'running' && schedule(0.4), 100); }
   if (!(level.music > 0) && timer) { clearInterval(timer); timer = 0; }
 }
-export const setKey = (material) => { key = [0, 5, -2, 3, -4, 2, -5][material] ?? 0; };
+/** Each look has its own key; the music moves there at the next bar. */
+export const setKey = (material) => { nextKey = [0, 2, -3, 4, -1, 3, -5][material] ?? 0; if (!ctx) key = nextKey; };
 export const pause = () => ctx?.suspend().catch(() => {});
 
-function note(dest, f, t, dur, vol, type = 'sine', attack = 0.005, bend = 0) {
+/* ---------- instruments ---------- */
+function tone(dest, f, t, dur, vol, { type = 'sine', attack = 0.004, to = 0, glide = dur, cut = 0 } = {}) {
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t);
-  if (bend) o.frequency.exponentialRampToValueAtTime(bend, t + dur);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + glide);
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
+  if (cut) {
+    const q = ctx.createBiquadFilter();
+    q.frequency.setValueAtTime(cut, t); q.frequency.exponentialRampToValueAtTime(Math.max(200, cut * 0.3), t + dur);
+    o.connect(q); q.connect(g);
+  } else o.connect(g);
+  g.connect(dest); o.start(t); o.stop(t + dur + 0.02);
 }
-function hiss(t, dur, vol, freq) {
-  const b = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
+function air(dest, t, dur, vol, from, to = from, type = 'bandpass', attack = 0.002) {
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; g.gain.value = vol;
-  s.connect(f); f.connect(g); g.connect(sfx); s.start(t);
+  s.buffer = noise; f.type = type;
+  f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(dest); s.start(t, Math.random() * 0.4, dur + 0.02);
 }
-const SCALE = [0, 2, 4, 7, 9]; // pentatonic: any mix of notes sounds fine
-export function play(name, n = 1) {
-  if (!ctx || ctx.state !== 'running' || !level.sfx) return;
-  const t = ctx.currentTime, tone = (i) => hz(67 + key + SCALE[i % 5] + 12 * ((i / 5) | 0));
-  if (name === 'lift') note(sfx, 520, t, 0.07, 0.12, 'triangle', 0.004, 700);
-  if (name === 'place') { note(sfx, 190, t, 0.13, 0.5, 'triangle', 0.003, 85); hiss(t, 0.05, 0.5, 1400); }
-  if (name === 'back') note(sfx, 260, t, 0.14, 0.14, 'sine', 0.005, 170);
-  if (name === 'shelf') { note(sfx, 330, t, 0.1, 0.25, 'triangle'); note(sfx, 440, t + 0.07, 0.14, 0.22, 'triangle'); }
-  if (name === 'clear') {
-    for (let i = 0; i < 4; i++) { note(sfx, tone(n + i), t + i * 0.055, 0.5, 0.22); note(sfx, tone(n + i) * 2.76, t + i * 0.055, 0.18, 0.05); }
-    hiss(t, 0.25, 0.25, 5200);
-  }
-  if (name === 'sweep') for (let i = 0; i < 12; i++) note(sfx, tone(i), t + 0.15 + i * 0.06, 1.1, 0.16, i % 2 ? 'triangle' : 'sine');
-  if (name === 'over') [7, 5, 3, 0].forEach((i, k) => note(sfx, tone(i) / 2, t + k * 0.2, 0.7, 0.24, 'triangle'));
+const pluck = (dest, f, t, dur, vol) => { // soft mallet: body plus a quick bright tap
+  tone(dest, f, t, dur, vol);
+  tone(dest, f * 2, t, dur * 0.5, vol * 0.3);
+  tone(dest, f * 4, t, 0.05, vol * 0.22);
+};
+function dip(t, to, back) { // the music steps aside for big moments
+  duck.gain.cancelScheduledValues(t);
+  duck.gain.setTargetAtTime(to, t, 0.015); duck.gain.setTargetAtTime(1, t + back, 0.18);
 }
 
-// Generative background music: slow pads, a soft bass and wandering plucks.
-const CHORDS = [[50, 57, 60, 65], [46, 53, 57, 62], [53, 57, 60, 64], [48, 55, 60, 62], [43, 50, 58, 62], [45, 52, 55, 60]];
-const ORDER = [0, 1, 2, 3, 0, 4, 1, 5];
-let last = 3;
-function schedule() {
-  if (ctx.state !== 'running') return;
+/* ---------- effects ---------- */
+const FX = {
+  lift: (t) => tone(sfx, 620, t, 0.06, 0.4, { to: 980 }),
+  back: (t) => tone(sfx, 420, t, 0.12, 0.42, { to: 240 }),
+  shelf: (t) => { tone(sfx, hz(penta(3)), t, 0.09, 0.4); tone(sfx, hz(penta(5)), t + 0.06, 0.13, 0.4); },
+  place: (t) => { // rounded "thock"
+    tone(sfx, 480, t, 0.13, 0.95, { to: 190, glide: 0.06 });
+    tone(sfx, 1250, t, 0.035, 0.28, { to: 700 });
+    air(sfx, t, 0.04, 0.6, 2600);
+  },
+  clear: (t, combo) => { // climbs one note with every combo step
+    const n = Math.min(combo, 8) - 1;
+    dip(t, 0.6, 0.3);
+    air(sfx, t, 0.28, 0.32, 900, 6500, 'bandpass', 0.03);
+    for (let i = 0; i < 4; i++) pluck(sfx, hz(penta(n + i * 2) + key), t + i * 0.05, 0.42, 0.24);
+  },
+  sweep: (t) => {
+    dip(t, 0.35, 1.3);
+    air(sfx, t, 0.45, 0.35, 500, 7000, 'bandpass', 0.35);
+    for (let i = 0; i < 8; i++) pluck(sfx, hz(penta(i) + key), t + i * 0.055, 0.35, 0.16);
+    [0, 2, 3, 5].forEach((i) => pluck(sfx, hz(penta(i + 5) + key), t + 0.47, 1.3, 0.12));
+    tone(sfx, 160, t + 0.47, 0.35, 0.3, { to: 55, glide: 0.12 });
+  },
+  over: (t) => { dip(t, 0.35, 1.2); [5, 3, 2, 0].forEach((i, k) => pluck(sfx, hz(penta(i) + key), t + k * 0.15, k === 3 ? 0.9 : 0.35, 0.26)); },
+};
+export function play(name, n = 1) {
+  if (ctx?.state === 'running' && level.sfx) FX[name]?.(ctx.currentTime, n);
+}
+
+/* ---------- music: a light 104 bpm groove that keeps varying ---------- */
+const STEP = 60 / 104 / 4;
+const CHORDS = [ // bass, then the voicing
+  [41, 57, 60, 64, 67], [45, 55, 60, 64, 67], [38, 57, 60, 65, 69], [46, 58, 62, 65, 69],
+  [41, 57, 60, 64, 67], [48, 55, 60, 64, 67], [38, 57, 60, 65, 69], [46, 58, 62, 65, 67],
+];
+const RHYTHMS = [[0, 3, 6, 10, 12], [0, 3, 6, 8, 11, 14], [2, 4, 7, 10, 14], [0, 4, 6, 9, 12]];
+let hook = [];
+function writeHook() { // two bars of tune, reused so it feels like a tune
+  let n = 5;
+  hook = [0, 1].map(() => RHYTHMS[Math.floor(Math.random() * RHYTHMS.length)].map((s) => {
+    n = Math.max(2, Math.min(10, n + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]));
+    return [s, n];
+  }));
+}
+function schedule(ahead) {
   if (at < ctx.currentTime) at = ctx.currentTime + 0.05;
-  while (at < ctx.currentTime + 0.4) {
-    const beat = step % 16, ch = CHORDS[ORDER[((step / 16) | 0) % ORDER.length]];
-    if (!beat) {
-      ch.forEach((m) => note(music, hz(m + key + 12), at, 6.4, 0.045, 'triangle', 1.8));
-      note(music, hz(ch[0] + key - 12), at, 3, 0.2, 'sine', 0.05);
+  for (; at < ctx.currentTime + ahead; step++, at += STEP) {
+    const s = step % 16, bar = Math.floor(step / 16), part = Math.floor(bar / 8) % 4;
+    if (!s) key = nextKey;
+    if (step % 256 === 0) writeHook();
+    const ch = CHORDS[bar % 8], t = at + (s % 2 ? STEP * 0.14 : 0); // a touch of swing
+    const drums = bar >= 4 && !(part === 3 && bar % 8 < 4);
+    if (s === 0 || s === 6 || s === 11) ch.slice(1).forEach((m) => tone(music, hz(m + key), t, s ? 0.3 : 0.75, 0.08, { type: 'triangle', attack: 0.01, cut: 3200 }));
+    if ([0, 3, 8, 11, 14].includes(s)) { // the upper octave keeps the bass audible on phone speakers
+      const f = hz(ch[0] + key + (s === 14 ? 12 : 0));
+      tone(music, f, t, 0.26, 0.13); tone(music, f * 2, t, 0.22, 0.12, { type: 'triangle' });
     }
-    if (beat === 10) note(music, hz(ch[1] + key - 12), at, 1.6, 0.12, 'sine', 0.05);
-    if (Math.random() < (beat % 4 ? 0.28 : 0.62)) {
-      last = Math.max(0, Math.min(7, last + Math.floor(Math.random() * 5) - 2));
-      const f = hz(ch[last % 4] + key + 12 + 12 * ((last / 4) | 0));
-      note(music, f, at, 1.1, 0.1); note(music, f * 2, at, 0.35, 0.025); note(echo, f, at, 0.6, 0.05);
+    if (drums) {
+      if (s === 0 || s === 8 || (s === 10 && bar % 2)) tone(music, 170, t, 0.2, 0.3, { to: 52, glide: 0.09 });
+      if (s === 4 || s === 12) { air(music, t, 0.13, 0.26, 1900); tone(music, 240, t, 0.07, 0.08, { to: 170 }); }
+      if (s % 2 === 0) air(music, t, s % 4 ? 0.06 : 0.03, s % 4 ? 0.13 : 0.07, 7000, 8000, 'highpass');
     }
-    step++; at += 0.36;
+    if (bar >= 2 && part !== 1) for (const [w, n] of hook[bar % 2]) {
+      if (w !== s || (bar % 4 === 3 && s > 8)) continue; // leave a breath every fourth bar
+      const f = hz(penta(n, 65) + key);
+      pluck(music, f, t, 0.38, 0.21); tone(echo, f, t, 0.2, 0.08);
+    }
   }
+}
+
+/** Offline render used by tools/audio-check.cjs. */
+export async function render(what, seconds, n = 1) {
+  const keep = [ctx, sfx, music, duck, echo, noise, step, at, key, nextKey, timer];
+  const off = new OfflineAudioContext(1, 44100 * seconds, 44100);
+  build(off); step = 0; at = 0.05;
+  if (what === 'music') schedule(seconds); else FX[what](0.02, n);
+  [ctx, sfx, music, duck, echo, noise, step, at, key, nextKey, timer] = keep;
+  return (await off.startRendering()).getChannelData(0);
 }

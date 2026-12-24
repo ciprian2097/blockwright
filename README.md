@@ -13,6 +13,7 @@ Plain HTML, CSS and JavaScript: no build step, no server, no accounts. Scores st
     npm start      # http://localhost:8080
     npm test       # rules
     node tools/simulate.js   # difficulty check with a bot
+    node tools/audio-check.cjs out   # renders sounds to WAV and measures them (needs Playwright)
 
 ## Publish
 
