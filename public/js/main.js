@@ -346,7 +346,8 @@ $('homeGear').onclick = () => openMenu(false);
 $('pauseHelp').onclick = () => open('help');
 // These sit on top of the menu, so backing out returns to it.
 $('toHome').onclick = () => { if (inProgress()) open('leave'); else { $('settings').close(); goHome(); } };
-$('leaveYes').onclick = () => { $('leave').close(); $('settings').close(); goHome(); };
+// Leaving ends the game. Continue is only for games cut short by closing the app.
+$('leaveYes').onclick = () => { $('leave').close(); $('settings').close(); restart(); goHome(); };
 function askNew(restarting) {
   $('confirmTitle').textContent = restarting ? 'Restart?' : 'New game'; $('confirmYes').textContent = restarting ? 'Restart' : 'Start';
   $('newModes').hidden = restarting; open('confirm');
