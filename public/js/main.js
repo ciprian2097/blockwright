@@ -65,7 +65,7 @@ function drawScore(m) {
 const popIn = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2); // overshoots a little
 // Words by size of the clear. Each list is shuffled and used up before any word returns.
 const PRAISE = { 3: ['Great', 'Awesome', 'Excellent', 'Amazing'], 4: ['Excellent', 'Amazing', 'Incredible'], 5: ['Incredible', 'Unbelievable'] };
-const VOICE_REST = { 3: 10, 4: 6, 5: 3 }; // moves of silence needed before the voice speaks again
+const VOICE_REST = { 3: 5, 4: 3, 5: 1 }; // moves of silence needed before the voice speaks again
 const bags = {};
 let lastWord = '', quietMoves = 99;
 function praise(lines) {
@@ -370,7 +370,7 @@ $('sfx').onchange = () => audio.play('place');
 document.querySelectorAll('.modes input').forEach((o) => {
   o.onchange = () => { settings.mode = o.value; applySettings(); };
 });
-$('voice').onchange = () => { settings.voice = $('voice').checked; applySettings(); audio.say('Great'); };
+$('voice').onchange = () => { settings.voice = $('voice').checked; applySettings(); };
 $('haptics').onchange = () => { settings.haptics = $('haptics').checked; applySettings(); buzz(20); };
 $('shelf').onchange = () => {
   settings.shelf = $('shelf').checked; applySettings();

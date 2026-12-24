@@ -30,6 +30,8 @@ export function unlock() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
+    // Mix with Spotify and other apps instead of pausing them (iPhone); must be set before sound starts.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* older phones */ }
     build(new AC());
     loadVoice();
     setLevels(level);
